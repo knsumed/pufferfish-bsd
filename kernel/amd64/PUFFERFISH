@@ -1,0 +1,102 @@
+#	Pufferfish BSD: the amd64 kernel.
+#
+# GENERIC.MP without what a desktop, a laptop or a virtual machine does not
+# use: debugging aids, servers' network and storage cards, routing and VPN
+# protocols, Xen and vmm. Common PCs, Wi-Fi, old hardware and VMs stay.
+# Build it with pufferfish-kernel(8), or by hand:
+#	cp PUFFERFISH /sys/arch/amd64/conf/
+#	cd /sys/arch/amd64/compile && mkdir PUFFERFISH && cd PUFFERFISH
+#	config -b . ../../conf/PUFFERFISH && make obj && make -j$(sysctl -n hw.ncpuonline)
+
+include "arch/amd64/conf/GENERIC.MP"
+
+# Debugging and accounting
+rmoption	DDB
+rmoption	DIAGNOSTIC
+rmoption	POOL_DEBUG
+rmoption	KMEMSTATS
+rmoption	ACCOUNTING
+
+# File systems a desktop does not need
+rmoption	NFSCLIENT
+rmoption	NFSSERVER
+rmoption	QUOTA
+
+# Routers, VPN concentrators and BGP speakers
+rmoption	TCP_SIGNATURE
+rmoption	MROUTING
+rmoption	MPLS
+rmoption	PIPEX
+rmoption	PPP_BSDCOMP
+rmoption	PPP_DEFLATE
+rmoption	AMDSEV
+
+no pseudo-device	pfsync
+no pseudo-device	pflow
+no pseudo-device	carp
+no pseudo-device	etherip
+no pseudo-device	gre
+no pseudo-device	mpe
+no pseudo-device	mpw
+no pseudo-device	mpip
+no pseudo-device	bpe
+no pseudo-device	rport
+no pseudo-device	sppp
+no pseudo-device	pppx
+no pseudo-device	aggr
+no pseudo-device	tpmr
+no pseudo-device	vxlan
+no pseudo-device	nmea
+no pseudo-device	msts
+no pseudo-device	endrun
+
+# Hypervisors we do not run under or provide
+no vmm0 at mainbus0
+no xen0 at pvbus?
+no xnf* at xen?
+no xbf* at xen?
+
+# Server network cards (10G and up, and server 1G)
+no ixgb* at pci?
+no ix* at pci?
+no ixl* at pci?
+no iavf* at pci?
+no ice* at pci?
+no myx* at pci?
+no oce* at pci?
+no bnx* at pci?
+no bnxt* at pci?
+no xge* at pci?
+no thtc* at pci?
+no tht* at thtc?
+no mcx* at pci?
+no ti* at pci?
+no txp* at pci?
+no ngbe* at pci?
+
+# Server storage: SCSI and RAID cards, tapes and enclosures
+no ahc* at pci?
+no ahd* at pci?
+no arc* at pci?
+no mpi* at pci?
+no mpii* at pci?
+no gdt* at pci?
+no twe* at pci?
+no ami* at pci?
+no mfi* at pci?
+no mfii* at pci?
+no ciss* at pci?
+no iha* at pci?
+no ips* at pci?
+no qlw* at pci?
+no qla* at pci?
+no qle* at pci?
+no siop* at pci?
+no adw* at pci?
+no pcscp* at pci?
+no st* at scsibus?
+no ch* at scsibus?
+no safte* at scsibus?
+no ses* at scsibus?
+no ipmi0 at acpi?
+no ipmi0 at mainbus?

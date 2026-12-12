@@ -16,6 +16,7 @@ LOG=/tmp/pufferfish-install.log
 WORK=/tmp/pf
 DRY=false
 [[ $1 == -n ]] && DRY=true
+HERE=${0%/*}; [[ $HERE == "$0" ]] && HERE=.
 OBSD=false
 [[ -x /sbin/disklabel && -x /sbin/bioctl ]] && OBSD=true
 $OBSD || DRY=true
@@ -891,11 +892,11 @@ s_dev() { sh_ '(cd /mnt/dev && sh MAKEDEV all)'; }
 # Packages for the chosen window manager. cwm itself is in xbase.
 wm_packages() {
 	case $WM in
-	evilwm)		print "evilwm dillo" ;;
-	cwm)		print "lemonbar dillo" ;;
-	dwm)		print "dwm dmenu dillo" ;;
-	i3)		print "i3 i3status dmenu dillo" ;;
-	openbox)	print "openbox dmenu lemonbar dillo" ;;
+	evilwm)		print "evilwm lemonbar st-- dillo" ;;
+	cwm)		print "lemonbar st-- dillo" ;;
+	dwm)		print "dwm dmenu st-- dillo" ;;
+	i3)		print "i3 dmenu st-- dillo" ;;
+	openbox)	print "openbox dmenu lemonbar st-- dillo" ;;
 	esac
 }
 
@@ -928,39 +929,44 @@ xkb_layout() {
 write_desktop() {
 	typeset h=/mnt/home/$USER_ dmenu="dmenu_run -nb '#000000' -nf '#f4f1e4' -sb '#f2ca30' -sf '#000000'"
 
-	cat >$h/.Xresources <<'EOF'
-XTerm*faceName: DejaVu Sans Mono
-XTerm*faceSize: 11
-XTerm*background: #000000
-XTerm*foreground: #f4f1e4
-XTerm*cursorColor: #f2ca30
-XTerm*scrollBar: false
-XTerm*metaSendsEscape: true
-EOF
-
-	cat >$h/.pufferfish-bar <<'EOF'
+	mkdir -p $h/.pufferfish
+	# The wallpaper: pufferfish-wall draws the ASCII Puffy in a window the size of
+	# the logo, so X keeps under 1 MB for it, and then it exits.
+	[[ -x $HERE/pufferfish-wall ]] && cp $HERE/pufferfish-wall /mnt/usr/local/bin/
+	cat >$h/.pufferfish/bar <<'EOF'
 #!/bin/sh
-# The status bar for cwm and openbox: the clock, and the battery if there is one.
+# The status bar: the memory in use (without the file cache) and the clock.
+# "dwm" fills dwm's own bar, "i3" feeds i3bar, and otherwise lemonbar.
+ram() {
+	v=$(vmstat -s)
+	pg=$(echo "$v" | sed -n 's/^ *\([0-9]*\) bytes per page$/\1/p')
+	man=$(echo "$v" | sed -n 's/^ *\([0-9]*\) pages managed$/\1/p')
+	free=$(echo "$v" | sed -n 's/^ *\([0-9]*\) pages free$/\1/p')
+	cache=$(top -b -n 1 | sed -n 's/.*Cache: \([0-9]*\)M.*/\1/p')
+	echo "ram $(( (man - free) * pg / 1048576 - ${cache:-0} ))M"
+}
+status() { echo "$(ram)   $(date '+%a %d %b  %H:%M')"; }
+case $1 in
+dwm)	while :; do xsetroot -name " $(status) "; sleep 20; done ;;
+i3)	while :; do status; sleep 20; done ;;
+esac
 while :; do
-	b=$(apm -l 2>/dev/null)
-	[ "$b" = 255 ] && b=
-	echo " Pufferfish BSD%{r}${b:+battery $b%   }$(date '+%a %d %b  %H:%M') "
+	echo " Pufferfish BSD%{r}$(status) "
 	sleep 20
-done | lemonbar -g x18 -B '#000000' -F '#f2ca30'
+done | lemonbar -d -g x18 -B '#000000' -F '#f2ca30'
 EOF
-	chmod 755 $h/.pufferfish-bar
+	chmod 755 $h/.pufferfish/bar
 
 	{
 		print '#!/bin/sh'
-		print 'xrdb -merge $HOME/.Xresources'
-		print 'xsetroot -solid "#000000"'
+		print 'pufferfish-wall 2>/dev/null || xsetroot -solid "#000000"'
 		print "setxkbmap $(xkb_layout)"
 		case $WM in
-		cwm)		print '$HOME/.pufferfish-bar &'; print 'exec cwm' ;;
-		openbox)	print '$HOME/.pufferfish-bar &'; print 'exec openbox' ;;
+		cwm)		print '$HOME/.pufferfish/bar &'; print 'exec cwm' ;;
+		openbox)	print '$HOME/.pufferfish/bar &'; print 'exec openbox' ;;
 		i3)		print 'exec i3' ;;
-		dwm)		print 'exec dwm' ;;
-		evilwm)		print 'exec evilwm' ;;
+		dwm)		print '$HOME/.pufferfish/bar dwm &'; print 'exec dwm' ;;
+		evilwm)		print '$HOME/.pufferfish/bar &'; print 'exec evilwm' ;;
 		esac
 	} >$h/.xinitrc
 	chmod 755 $h/.xinitrc
@@ -968,7 +974,7 @@ EOF
 	case $WM in
 	evilwm)
 		cat >$h/.evilwmrc <<'EOF'
-term xterm
+term st
 bw 2
 fg #f2ca30
 bg #333333
@@ -989,7 +995,7 @@ color menubg "#000000"
 color menufg "#f2ca30"
 color font "#f4f1e4"
 color selfont "#000000"
-command term xterm
+command term st
 command browser dillo
 bind-key 4-Return terminal
 bind-key 4-q window-close
@@ -1010,7 +1016,7 @@ set \$mod Mod4
 font pango:DejaVu Sans Mono 10
 floating_modifier \$mod
 default_border pixel 2
-bindsym \$mod+Return exec xterm
+bindsym \$mod+Return exec st
 bindsym \$mod+q kill
 bindsym \$mod+d exec $dmenu
 bindsym \$mod+b exec dillo
@@ -1039,7 +1045,7 @@ client.focused          #f2ca30 #f2ca30 #000000 #f2ca30   #f2ca30
 client.focused_inactive #333333 #000000 #f4f1e4 #333333   #333333
 client.unfocused        #333333 #000000 #8f8a76 #333333   #333333
 bar {
-	status_command i3status
+	status_command $HOME/.pufferfish/bar i3
 	position top
 	colors {
 		background #000000
@@ -1047,21 +1053,6 @@ bar {
 		focused_workspace  #f2ca30 #f2ca30 #000000
 		inactive_workspace #000000 #000000 #8f8a76
 	}
-}
-EOF
-		cat >$h/.i3status.conf <<'EOF'
-general {
-	colors = false
-	interval = 20
-}
-order += "battery 0"
-order += "tztime local"
-battery 0 {
-	format = "battery %percentage"
-	format_down = ""
-}
-tztime local {
-	format = "%a %d %b  %H:%M"
 }
 EOF
 		;;
@@ -1082,7 +1073,7 @@ EOF
   <desktops><number>4</number></desktops>
   <margins><top>18</top></margins>
   <keyboard>
-    <keybind key="W-Return"><action name="Execute"><command>xterm</command></action></keybind>
+    <keybind key="W-Return"><action name="Execute"><command>st</command></action></keybind>
     <keybind key="W-q"><action name="Close"/></keybind>
     <keybind key="W-d"><action name="Execute"><command>$dmenu</command></action></keybind>
     <keybind key="W-b"><action name="Execute"><command>dillo</command></action></keybind>
@@ -1116,7 +1107,7 @@ EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <openbox_menu xmlns="http://openbox.org/3.4/menu">
   <menu id="root-menu" label="Pufferfish BSD">
-    <item label="Terminal"><action name="Execute"><command>xterm</command></action></item>
+    <item label="Terminal"><action name="Execute"><command>st</command></action></item>
     <item label="Browser"><action name="Execute"><command>dillo</command></action></item>
     <separator/>
     <item label="Reload"><action name="Reconfigure"/></item>

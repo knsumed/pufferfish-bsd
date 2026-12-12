@@ -1,0 +1,135 @@
+#!/bin/ksh
+#
+# pufferfish-kernel: build and install the Pufferfish kernel, or go back to
+# OpenBSD's GENERIC one.
+#
+#	pufferfish-kernel	fetch the compiler and the kernel sources if they
+#				are missing, apply OpenBSD's signed kernel errata
+#				patches, build PUFFERFISH and install it
+#	pufferfish-kernel -g	install OpenBSD's GENERIC kernel again
+#
+# syspatch(8) keeps patching everything but the kernel; run this after it.
+# The old kernel stays as /obsd: type "boot /obsd" at the boot> prompt if the
+# new one does not start.
+#
+# Copyright (c) 2026 The Pufferfish BSD project. ISC licence, see LICENSE.
+
+set -o errexit -o nounset -o pipefail
+
+V=$(uname -r) A=$(machine)
+R=${V%.*}${V#*.}
+MIRROR=$(cat /etc/installurl 2>/dev/null || echo https://cdn.openbsd.org/pub/OpenBSD)
+KEY=/etc/signify/openbsd-$R-base.pub
+CONF=/usr/local/share/pufferfish/PUFFERFISH
+SRC=/usr/src
+DB=/var/db/pufferfish-kernel
+TMP=
+
+err() { print -u2 "pufferfish-kernel: $*"; exit 1; }
+say() { print "pufferfish-kernel: $*"; }
+cleanup() { [[ -n $TMP ]] && rm -rf "$TMP"; return 0; }
+trap cleanup EXIT
+
+usage() { print -u2 "usage: pufferfish-kernel [-g]"; exit 1; }
+
+# fetch_set DIR FILE: download a file of the release and check it against the
+# signed SHA256 list of that directory.
+fetch_set() {
+	typeset dir=$1 f=$2
+	[[ -f $TMP/$dir.sig ]] ||
+		ftp -V -o $TMP/$dir.sig $MIRROR/$V/${dir#rel}/SHA256.sig
+	ftp -V -o $TMP/$f $MIRROR/$V/${dir#rel}/$f
+	(cd $TMP && signify -Cp $KEY -x $dir.sig $f >/dev/null) ||
+		err "$f: bad signature or checksum"
+}
+
+need_compiler() {
+	[[ -x /usr/bin/cc && -f /usr/include/stdio.h ]] && return 0
+	say "installing the compiler (comp$R.tgz)"
+	fetch_set "rel$A" comp$R.tgz
+	tar -xzphf $TMP/comp$R.tgz -C /
+	ldconfig -R
+}
+
+need_sources() {
+	[[ -f $SRC/sys/conf/files ]] && return 0
+	say "installing the kernel sources (sys.tar.gz)"
+	fetch_set rel sys.tar.gz
+	mkdir -p $SRC
+	tar -xzpf $TMP/sys.tar.gz -C $SRC
+}
+
+# Apply OpenBSD's signed errata patches that only touch the kernel.
+apply_patches() {
+	typeset p dir list
+	touch $DB
+	for dir in common $A; do
+		list=$(ftp -V -o - $MIRROR/patches/$V/$dir/ 2>/dev/null |
+		    sed -n 's/.*href="\([0-9][0-9][0-9]_[^"]*\.patch\.sig\)".*/\1/p' |
+		    sort -u) || true
+		for p in $list; do
+			grep -qx "$p" $DB && continue
+			ftp -V -o $TMP/$p $MIRROR/patches/$V/$dir/$p
+			signify -Vep $KEY -x $TMP/$p -m $TMP/${p%.sig} >/dev/null ||
+				err "$p: bad signature"
+			if grep '^Index: ' $TMP/${p%.sig} | grep -qv '^Index: sys/'; then
+				continue	# not (only) the kernel: syspatch's job
+			fi
+			say "applying $p"
+			(cd $SRC && patch -p0 -E -s <$TMP/${p%.sig}) ||
+				err "$p does not apply"
+			print "$p" >>$DB
+		done
+	done
+}
+
+build() {
+	typeset c=$SRC/sys/arch/$A/compile/PUFFERFISH
+	[[ -f $CONF ]] || err "$CONF is missing"
+	cp $CONF $SRC/sys/arch/$A/conf/PUFFERFISH
+	rm -rf $c
+	mkdir -p $c
+	cd $SRC/sys/arch/$A/conf
+	config PUFFERFISH >/dev/null
+	cd $c
+	make obj >/dev/null
+	say "building (this takes a while)"
+	make -j$(sysctl -n hw.ncpuonline) >$c/build.log 2>&1 ||
+		err "the build failed, see $c/build.log"
+}
+
+# Install the kernel, and the objects reorder_kernel(8) needs to relink it in
+# a random order at every boot (KARL), as OpenBSD does for GENERIC.
+install_kernel() {
+	typeset c=$SRC/sys/arch/$A/compile/PUFFERFISH/obj
+	typeset k=/usr/share/relink/kernel/PUFFERFISH
+	cd $c
+	make install
+	rm -rf $k
+	mkdir -p $k
+	cp -p *.o Makefile ld.script makegap.sh $k/ 2>/dev/null ||
+		cp -p *.o Makefile ld.script $k/
+	sha256 -h /var/db/kernel.SHA256 /bsd
+	say "installed; the old kernel is /obsd. Reboot to use the new one."
+}
+
+generic() {
+	typeset k=bsd
+	(($(sysctl -n hw.ncpufound) > 1)) && k=bsd.mp
+	fetch_set "rel$A" $k
+	[[ -f /bsd ]] && cp -p /bsd /obsd
+	install -o root -g wheel -m 700 $TMP/$k /bsd
+	sha256 -h /var/db/kernel.SHA256 /bsd
+	rm -f $DB
+	say "GENERIC installed; the old kernel is /obsd. Reboot to use it."
+}
+
+[[ $# -le 1 ]] || usage
+(($(id -u) == 0)) || err "need root privileges"
+TMP=$(mktemp -d /tmp/pufferfish-kernel.XXXXXXXXXX)
+# "rel" + arch names the directory of the release's sets, "rel" its top.
+case ${1:-} in
+-g)	generic ;;
+"")	need_compiler; need_sources; apply_patches; build; install_kernel ;;
+*)	usage ;;
+esac
