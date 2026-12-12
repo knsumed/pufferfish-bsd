@@ -29,6 +29,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
@@ -53,6 +54,33 @@ color(Display *dpy, int scr, const char *name, unsigned long dflt)
 	if (XAllocNamedColor(dpy, DefaultColormap(dpy, scr), name, &c, &exact))
 		return c.pixel;
 	return dflt;
+}
+
+/*
+ * Wait up to five seconds for a window manager (an EWMH one sets
+ * _NET_SUPPORTING_WM_CHECK on the root window), so that the logo goes below
+ * the windows the manager creates when it starts.
+ */
+static void
+wait_for_wm(Display *dpy, Window root)
+{
+	Atom check = XInternAtom(dpy, "_NET_SUPPORTING_WM_CHECK", False);
+	struct timespec tick = { 0, 100000000 };
+	Atom type;
+	int i, format;
+	unsigned long n, after;
+	unsigned char *data;
+
+	for (i = 0; i < 50; i++) {
+		data = NULL;
+		if (XGetWindowProperty(dpy, root, check, 0, 1, False, XA_WINDOW,
+		    &type, &format, &n, &after, &data) == Success && data) {
+			XFree(data);
+			if (n == 1)
+				return;
+		}
+		nanosleep(&tick, NULL);
+	}
 }
 
 /* Kill what an earlier run left in the server, as xsetroot does. */
@@ -138,6 +166,8 @@ main(int argc, char *argv[])
 
 	XSetWindowBackground(dpy, root, black);
 	XClearWindow(dpy, root);
+	XFlush(dpy);
+	wait_for_wm(dpy, root);
 
 	cw = f->max_bounds.width;
 	lh = f->ascent + f->descent;

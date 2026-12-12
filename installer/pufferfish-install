@@ -857,11 +857,28 @@ sndiod_flags=NO
 sshd_flags=NO
 syslogd_flags=NO
 EOF
+	# One login console (ttyC0); the others each cost a getty.
+	sed -i -E 's/^(ttyC[1-9][[:space:]].*[[:space:]])on([[:space:]])/\1off\2/' /mnt/etc/ttys
 
 	print "Pufferfish BSD, on OpenBSD $REL.\n" >/mnt/etc/motd
 
 	# X without a kernel graphics driver needs this, as the OpenBSD installer sets it
 	[[ $WM != none ]] && print "machdep.allowaperture=2" >>/mnt/etc/sysctl.conf
+	# The lightest X: no GLX (no Mesa in memory) and the plain framebuffer
+	# driver without its shadow copy of the screen (8 MB at 1920x1080).
+	# Delete /etc/X11/xorg.conf for 3D, several screens or other resolutions.
+	[[ $WM != none ]] && cat >/mnt/etc/X11/xorg.conf <<'EOF'
+# Pufferfish BSD: the lightest X. Delete this file for 3D (GLX),
+# several screens or resolution changes.
+Section "Module"
+	Disable "glx"
+EndSection
+Section "Device"
+	Identifier "framebuffer"
+	Driver "wsfb"
+	Option "ShadowFB" "off"
+EndSection
+EOF
 
 	# the accounts, as the OpenBSD installer writes them
 	enc=$(encrypt -b a -- "$USERPW")
@@ -959,7 +976,7 @@ EOF
 
 	{
 		print '#!/bin/sh'
-		print 'pufferfish-wall 2>/dev/null || xsetroot -solid "#000000"'
+		print 'xsetroot -solid "#000000"; pufferfish-wall 2>/dev/null &'
 		print "setxkbmap $(xkb_layout)"
 		case $WM in
 		cwm)		print '$HOME/.pufferfish/bar &'; print 'exec cwm' ;;
@@ -1045,7 +1062,7 @@ client.focused          #f2ca30 #f2ca30 #000000 #f2ca30   #f2ca30
 client.focused_inactive #333333 #000000 #f4f1e4 #333333   #333333
 client.unfocused        #333333 #000000 #8f8a76 #333333   #333333
 bar {
-	status_command $HOME/.pufferfish/bar i3
+	status_command \$HOME/.pufferfish/bar i3
 	position top
 	colors {
 		background #000000
