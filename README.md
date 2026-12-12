@@ -1,1 +1,1 @@
-# pufferfish-linux
+# pufferfish bsd
