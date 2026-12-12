@@ -1,0 +1,1225 @@
+#!/bin/ksh
+#
+# Pufferfish installer.
+#
+# One screen: the menu on the left, the current value on the right.
+# Set each entry, then choose Install.
+#
+# It runs in the OpenBSD install ramdisk, so it only uses what is there:
+# ksh, sed, grep, dd, stty and the system tools. No dialog, no awk, no tput.
+#
+# usage: pufferfish-install [-n]
+#   -n   dry run: write the commands to the log, change nothing.
+#        This is forced when the system is not OpenBSD.
+
+LOG=/tmp/pufferfish-install.log
+WORK=/tmp/pf
+DRY=false
+[[ $1 == -n ]] && DRY=true
+OBSD=false
+[[ -x /sbin/disklabel && -x /sbin/bioctl ]] && OBSD=true
+$OBSD || DRY=true
+
+# ---- the answers -----------------------------------------------------------
+
+NET_IF=			# interface, empty until one is connected
+NET_SSID=
+NET_KEY=
+KBD=us
+LANG_=en_US
+ZONE=UTC
+MIRROR=https://cdn.openbsd.org/pub/OpenBSD
+DISK=
+CRYPT=no
+CRYPT_PASS=
+SWAP=off		# off: created, not used.  on: used.  none: not created.
+HOST=pufferfish
+ROOTPW=
+USER_=
+USERPW=
+PRIV=doas
+WM=			# evilwm, cwm, dwm, i3, openbox or none
+
+# ---- the terminal ----------------------------------------------------------
+
+ESC=$(print '\033')
+NL='
+'
+CR=$(print '\r')
+DEL=$(print '\0177')
+BS=$(print '\b')
+R="$ESC[0m"
+Y="$ESC[1;33m"		# yellow text
+# Black on yellow, for the bars and the selected row. A text console only has
+# the dark yellow as a background; the second code asks for the bright one,
+# and a console that cannot do it keeps the first.
+BAR="$ESC[0;30;43m$ESC[5m"
+# The box is drawn with line characters where the console has them. The
+# framebuffer console (efifb, inteldrm...) has none in its font and would show
+# question marks, so it gets + - | instead.
+G0="$ESC(0" G1="$ESC(B" TL=l TR=k BL=m BR=j HL=q VL=x
+if dmesg 2>/dev/null | grep '^wsdisplay0 at' | grep -qv ' at vga'; then
+	G0= G1= TL=+ TR=+ BL=+ BR=+ HL=- VL='|'
+fi
+
+at()  { print -n "$ESC[$1;$2H"; }
+cls() { print -n "$R$ESC[2J$ESC[H"; }
+
+# rep CHAR N
+rep() {
+	typeset s= n=$2
+	while ((n-- > 0)); do s=$s$1; done
+	print -rn -- "$s"
+}
+
+# pad TEXT WIDTH: TEXT cut or filled with spaces to exactly WIDTH
+pad() {
+	(($2 < 1)) && return
+	typeset -L$2 s="$1"
+	print -rn -- "$s"
+}
+
+screen_size() {
+	set -- $(stty size 2>/dev/null)
+	ROWS=${1:-24} COLS=${2:-80}
+	((ROWS < 24)) && ROWS=24
+	((COLS < 80)) && COLS=80
+	((COLS > 100)) && COLS=100
+	((ROWS > 32)) && ROWS=32
+}
+
+tty_start() {
+	TTY_SAVED=$(stty -g)
+	stty -icanon -echo min 1 time 0
+	print -n "$ESC[?25l$ESC[?7l"	# no cursor, no wrap at the right edge
+	trap 'tty_end; exit 1' INT TERM HUP
+}
+
+tty_end() {
+	[[ -n $TTY_SAVED ]] && stty "$TTY_SAVED"
+	print -n "$R$ESC[?25h$ESC[?7h"
+	cls
+}
+
+# getkey: wait for one key, set KEY to up, down, pgup, pgdn, enter, esc, bs
+# or the character itself.
+getkey() {
+	typeset c
+	c=$(dd bs=1 count=1 2>/dev/null; print x); c=${c%x}; c=${c%$NL}
+	case $c in
+	"$ESC")
+		stty min 0 time 1
+		c=$(dd bs=1 count=1 2>/dev/null)
+		if [[ $c == "[" || $c == O ]]; then
+			c=$(dd bs=1 count=1 2>/dev/null)
+			case $c in
+			A) KEY=up ;;
+			B) KEY=down ;;
+			5) KEY=pgup; dd bs=1 count=1 >/dev/null 2>&1 ;;
+			6) KEY=pgdn; dd bs=1 count=1 >/dev/null 2>&1 ;;
+			*) KEY=none ;;
+			esac
+		else
+			KEY=esc
+		fi
+		stty min 1 time 0
+		;;
+	""|"$CR")	KEY=enter ;;
+	"$DEL"|"$BS")	KEY=bs ;;
+	*)		KEY=$c ;;
+	esac
+}
+
+# The title bar, then one or two heading lines.
+header() {
+	typeset t="Pufferfish installer"
+	cls
+	at 1 1; print -n "$BAR"; pad "" $COLS
+	at 1 $(((COLS - ${#t}) / 2 + 1)); print -n "$t$R"
+	at 3 3; print -rn -- "$Y$1$R"
+	[[ -n $2 ]] && { at 4 3; print -rn -- "$2"; }
+}
+
+# The bar at the bottom: which keys do what on this screen.
+footer() {
+	at $ROWS 1; print -n "$BAR  "; pad "$1" $((COLS - 2)); print -n "$R"
+}
+F_LIST="Up/Down move   Enter select   a-z jump   Esc back"
+F_TEXT="Enter confirm   Esc back"
+
+# box ROW COL HEIGHT WIDTH TITLE: a thin rectangle
+box() {
+	typeset r=$1 c=$2 h=$3 w=$4 t=$5 i
+	at $r $c
+	print -n "$Y$G0$TL$HL$G1 $t $G0$(rep $HL $((w - 5 - ${#t})))$TR$G1"
+	i=1
+	while ((i < h - 1)); do
+		at $((r + i)) $c; print -n "$G0$VL$G1"
+		at $((r + i)) $((c + w - 1)); print -n "$G0$VL$G1"
+		((i += 1))
+	done
+	at $((r + h - 1)) $c
+	print -n "$G0$BL$(rep $HL $((w - 2)))$BR$G1$R"
+}
+
+# pick TITLE CURRENT "value|text"...
+# A list to choose from. Sets PICK and returns 0, or returns 1 on Esc.
+# Typing a letter jumps to the next row that starts with it.
+pick() {
+	typeset title=$1 cur=$2 n i top=0 sel=0 h w=0 row v t first
+	shift 2
+	n=$#
+	set -A P_V; set -A P_T
+	i=0
+	for row; do
+		P_V[i]=${row%%\|*}; P_T[i]=${row#*\|}
+		[[ ${P_V[i]} == "$cur" ]] && sel=$i
+		((${#P_T[i]} > w)) && w=${#P_T[i]}
+		((i += 1))
+	done
+	((w += 2)); ((w > COLS - 6)) && w=$((COLS - 6))
+	h=$((ROWS - 8))
+	header "$title"
+	footer "$F_LIST"
+	while :; do
+		((sel < top)) && top=$sel
+		((sel >= top + h)) && top=$((sel - h + 1))
+		i=0
+		while ((i < h)); do
+			at $((5 + i)) 2
+			if ((top + i >= n)); then
+				pad "" $((w + 3))
+			elif ((top + i == sel)); then
+				print -n "$BAR> "; pad "${P_T[top + i]}" $w; print -n "$R "
+			else
+				print -n "  "; pad "${P_T[top + i]}" $w; print -n " "
+			fi
+			((i += 1))
+		done
+		at $((5 + h)) 2
+		((top + h < n)) && print -n "  ${Y}v$R" || print -n "   "
+		getkey
+		case $KEY in
+		up|k)	((sel > 0)) && ((sel -= 1)) ;;
+		down|j)	((sel < n - 1)) && ((sel += 1)) ;;
+		pgup)	((sel -= h)); ((sel < 0)) && sel=0 ;;
+		pgdn)	((sel += h)); ((sel > n - 1)) && sel=$((n - 1)) ;;
+		enter)	PICK=${P_V[sel]}; return 0 ;;
+		esc)	return 1 ;;
+		?)	i=$(((sel + 1) % n))
+			while ((i != sel)); do
+				t=${P_T[i]}; first=${t%"${t#?}"}
+				[[ $first == "$KEY" ]] && { sel=$i; break; }
+				i=$(((i + 1) % n))
+			done ;;
+		esac
+	done
+}
+
+# input TITLE LABEL DEFAULT [hidden]
+# One line of text. Sets INPUT and returns 0, or returns 1 on Esc.
+input() {
+	typeset title=$1 label=$2 val=$3 hide=$4 shown
+	header "$title"
+	footer "$F_TEXT"
+	at 5 3; print -rn -- "$label"
+	while :; do
+		shown=$val
+		[[ -n $hide ]] && shown=$(rep '*' ${#val})
+		at 7 3; print -n "$Y> $R"; pad "${shown}_" $((COLS - 6))
+		getkey
+		case $KEY in
+		enter)	INPUT=$val; return 0 ;;
+		esc)	return 1 ;;
+		bs)	val=${val%?} ;;
+		up|down|pgup|pgdn|none|[[:cntrl:]]) ;;
+		*)	((${#val} < COLS - 8)) && val=$val$KEY ;;
+		esac
+	done
+}
+
+# password TITLE LABEL: asked twice. Sets INPUT, returns 1 on Esc.
+password() {
+	typeset first
+	while :; do
+		input "$1" "$2" "" hidden || return 1
+		first=$INPUT
+		[[ -z $first ]] && { msg "$1" "It cannot be empty."; continue; }
+		input "$1" "Once more, to be sure:" "" hidden || return 1
+		[[ $INPUT == "$first" ]] && return 0
+		msg "$1" "The two do not match. Try again."
+	done
+}
+
+# msg TITLE LINE...: show some lines, wait for a key
+msg() {
+	typeset title=$1 r=5
+	shift
+	header "$title"
+	footer "Enter continue"
+	for line; do
+		at $r 3; print -rn -- "$line"
+		((r += 1))
+	done
+	at $((r + 1)) 3; print -n "${BAR}> OK $R"
+	getkey
+}
+
+# ---- what the machine has --------------------------------------------------
+
+REL=$(sysctl -n kern.osrelease 2>/dev/null)	# 8.0
+ARCH=$(sysctl -n hw.machine 2>/dev/null)	# amd64
+$OBSD || REL=8.0 ARCH=amd64
+VER=${REL%.*}${REL#*.}				# 80
+EFI=false
+dmesg 2>/dev/null | grep -q '^efi0 at bios0' && EFI=true
+NCPU=$(sysctl -n hw.ncpufound 2>/dev/null)
+
+list_ifs() {
+	if ! $OBSD; then
+		print "em0\niwm0"
+		return
+	fi
+	ifconfig | sed -n 's/^\([a-z]*[0-9]*\): flags.*/\1/p' |
+		grep -v -e '^lo[0-9]' -e '^enc[0-9]' -e '^pflog[0-9]'
+}
+
+is_wifi() {
+	$OBSD || { [[ $1 == iwm0 ]]; return; }
+	ifconfig $1 2>/dev/null | grep -q ieee80211
+}
+
+if_addr() {
+	ifconfig $1 2>/dev/null | sed -n 's/^[[:space:]]*inet \([0-9.]*\) .*/\1/p' | sed -n 1p
+}
+
+list_disks() {
+	typeset d
+	if ! $OBSD; then
+		print "sd0\nsd1"
+		return
+	fi
+	IFS=, ; set -- $(sysctl -n hw.disknames); unset IFS
+	for d; do
+		d=${d%%:*}
+		[[ $d == @(cd|rd|fd|vnd)* ]] && continue
+		print $d
+	done
+}
+
+disk_size() {
+	typeset s
+	if ! $OBSD; then
+		print 8.0G
+		return
+	fi
+	(cd /dev && sh MAKEDEV $1) >/dev/null 2>&1
+	s=$(disklabel -dpg $1 2>/dev/null | sed -n 's/.*# total bytes: \(.*\)/\1/p')
+	print -r -- "${s:-?}"
+}
+
+# ---- the menu --------------------------------------------------------------
+
+set -A M_ID net - kbd lang zone mirror - disk crypt swap - host rootpw user priv wm - install
+
+label() {
+	case $1 in
+	net)	print "Internet connection" ;;
+	kbd)	print "Keyboard layout" ;;
+	lang)	print "Language" ;;
+	zone)	print "Timezone" ;;
+	mirror)	print "Mirror" ;;
+	disk)	print "Disk" ;;
+	crypt)	print "Disk encryption" ;;
+	swap)	print "Swap" ;;
+	host)	print "Hostname" ;;
+	rootpw)	print "Root password" ;;
+	user)	print "User account" ;;
+	priv)	print "doas or sudo" ;;
+	wm)	print "Window manager" ;;
+	install) print "Install" ;;
+	esac
+}
+
+# What is still missing before an install can start, one per line.
+missing() {
+	[[ -z $NET_IF ]] && print "Internet connection"
+	[[ -z $DISK ]] && print "Disk"
+	[[ -z $ROOTPW ]] && print "Root password"
+	[[ -z $USER_ ]] && print "User account"
+	[[ -z $WM ]] && print "Window manager"
+}
+
+# The lines shown in the Info box for one entry.
+info() {
+	typeset m
+	case $1 in
+	net)	if [[ -z $NET_IF ]]; then
+			print "Not connected"
+		else
+			print "Interface: $NET_IF"
+			[[ -n $NET_SSID ]] && print -r -- "Network: $NET_SSID"
+			print "Address: ${NET_ADDR:-none}"
+		fi ;;
+	kbd)	print "Keyboard layout: $KBD" ;;
+	lang)	print "Language: $LANG_" ;;
+	zone)	print "Timezone: $ZONE" ;;
+	mirror)	print -r -- "Mirror: ${MIRROR#*://}" ;;
+	disk)	if [[ -z $DISK ]]; then
+			print "Not chosen"
+		else
+			print "Disk: $DISK, $DISK_SIZE"
+			print "All of it is erased."
+		fi ;;
+	crypt)	print "Disk encryption: $CRYPT" ;;
+	swap)	case $SWAP in
+		off)	print "Swap: created, not used" ;;
+		on)	print "Swap: created and used" ;;
+		none)	print "Swap: none" ;;
+		esac ;;
+	host)	print "Hostname: $HOST" ;;
+	rootpw)	[[ -n $ROOTPW ]] && print "Root password: set" || print "Root password: not set" ;;
+	user)	[[ -n $USER_ ]] && print "User: $USER_" || print "User: not set" ;;
+	priv)	print "Root commands: $PRIV" ;;
+	wm)	case $WM in
+		"")	print "Not chosen" ;;
+		none)	print "Window manager: none"; print "Console only, no X." ;;
+		*)	print "Window manager: $WM" ;;
+		esac ;;
+	install)
+		m=$(missing)
+		if [[ -z $m ]]; then
+			print "Ready."
+			print "You will see a summary first."
+		else
+			print "Still to set:"
+			print -r -- "$m" | sed 's/^/  /'
+		fi ;;
+	esac
+}
+
+M_TOP=6		# first row of the menu
+M_W=24		# width of a menu row
+I_COL=30	# left edge of the Info box
+
+draw_row() {
+	typeset i=$1 id=${M_ID[$1]}
+	[[ $id == - ]] && return
+	at $((M_TOP + i)) 2
+	if ((i == M_SEL)); then
+		print -n "$BAR> "; pad "$(label $id)" $((M_W - 2)); print -n "$R"
+	else
+		print -n "  "; pad "$(label $id)" $((M_W - 2))
+	fi
+}
+
+draw_info() {
+	typeset r=$((M_TOP + 1)) w=$((COLS - I_COL - 4)) last=$((M_TOP + ${#M_ID[*]} - 2)) line
+	info ${M_ID[M_SEL]} | while IFS= read -r line; do
+		((r > last)) && break
+		at $r $((I_COL + 2)); pad "$line" $w
+		((r += 1))
+	done
+	# the loop ran in a subshell on some shells, so clear from a fixed count
+	r=$((M_TOP + 1 + $(info ${M_ID[M_SEL]} | grep -c '')))
+	while ((r <= last)); do
+		at $r $((I_COL + 2)); pad "" $w
+		((r += 1))
+	done
+}
+
+draw_main() {
+	typeset i=0
+	header "Set up your Pufferfish BSD installation" \
+		"Configure each entry, then choose Install."
+	footer "Up/Down move   Enter select   q quit"
+	box $M_TOP $I_COL ${#M_ID[*]} $((COLS - I_COL - 1)) Info
+	while ((i < ${#M_ID[*]})); do
+		draw_row $i
+		((i += 1))
+	done
+	draw_info
+}
+
+move() {
+	typeset old=$M_SEL n=${#M_ID[*]}
+	M_SEL=$(((M_SEL + $1 + n) % n))
+	[[ ${M_ID[M_SEL]} == - ]] && M_SEL=$(((M_SEL + $1 + n) % n))
+	draw_row $old
+	draw_row $M_SEL
+	draw_info
+}
+
+# ---- one function per entry ------------------------------------------------
+
+set_net() {
+	typeset ifs i tries=0
+	set -A items
+	i=0
+	for ifs in $(list_ifs); do
+		if is_wifi $ifs; then items[i]="$ifs|$ifs  Wi-Fi"; else items[i]="$ifs|$ifs  wired"; fi
+		((i += 1))
+	done
+	((i == 0)) && { msg "Internet connection" "No network interface was found."; return; }
+	pick "Internet connection" "$NET_IF" "${items[@]}" || return
+	ifs=$PICK
+	NET_SSID= NET_KEY=
+	if is_wifi $ifs; then
+		input "Internet connection" "Name of the Wi-Fi network:" "" || return
+		NET_SSID=$INPUT
+		input "Internet connection" "Wi-Fi password (empty if there is none):" "" hidden || return
+		NET_KEY=$INPUT
+	fi
+	header "Internet connection" "Connecting $ifs..."
+	if $DRY; then
+		NET_IF=$ifs NET_ADDR=192.0.2.10
+		return
+	fi
+	if [[ -n $NET_SSID ]]; then
+		if [[ -n $NET_KEY ]]; then
+			ifconfig $ifs nwid "$NET_SSID" wpakey "$NET_KEY" >>$LOG 2>&1
+		else
+			ifconfig $ifs nwid "$NET_SSID" -wpakey >>$LOG 2>&1
+		fi
+	fi
+	ifconfig $ifs inet autoconf up >>$LOG 2>&1
+	NET_ADDR=
+	while ((tries < 20)); do
+		NET_ADDR=$(if_addr $ifs)
+		[[ -n $NET_ADDR ]] && break
+		sleep 1
+		((tries += 1))
+	done
+	if [[ -n $NET_ADDR ]]; then
+		NET_IF=$ifs
+	else
+		NET_IF=
+		msg "Internet connection" "$ifs did not get an address." \
+			"Check the cable or the Wi-Fi name and password, then try again."
+	fi
+}
+
+set_kbd() {
+	typeset list k i=0
+	set -A items
+	list=$(kbd -l 2>/dev/null | grep -v -e '^user' -e '^tables' -e '^encoding' -e '^$')
+	[[ -z $list ]] && list="us fr de uk es it pt br be sf sg dk no sv fi nl pl ru jp tr hu cz"
+	for k in $list; do
+		items[i]="$k|$k"
+		((i += 1))
+	done
+	pick "Keyboard layout" "$KBD" "${items[@]}" || return
+	KBD=$PICK
+	$DRY || kbd "$KBD" >>$LOG 2>&1
+}
+
+set_lang() {
+	pick "Language" "$LANG_" \
+		"en_US|English (United States)" "en_GB|English (United Kingdom)" \
+		"fr_FR|Francais (France)" "fr_CA|Francais (Canada)" "fr_BE|Francais (Belgique)" \
+		"fr_CH|Francais (Suisse)" "de_DE|Deutsch" "es_ES|Espanol" "it_IT|Italiano" \
+		"pt_PT|Portugues (Portugal)" "pt_BR|Portugues (Brasil)" "nl_NL|Nederlands" \
+		"sv_SE|Svenska" "nb_NO|Norsk" "da_DK|Dansk" "fi_FI|Suomi" "pl_PL|Polski" \
+		"cs_CZ|Cestina" "hu_HU|Magyar" "tr_TR|Turkce" "ru_RU|Russian" "uk_UA|Ukrainian" \
+		"ja_JP|Japanese" "zh_CN|Chinese (simplified)" || return
+	LANG_=$PICK
+}
+
+set_zone() {
+	typeset z i=0
+	set -A items
+	for z in UTC Africa/Abidjan Africa/Algiers Africa/Cairo Africa/Casablanca \
+	    Africa/Johannesburg Africa/Lagos Africa/Nairobi Africa/Tunis \
+	    America/Anchorage America/Argentina/Buenos_Aires America/Bogota \
+	    America/Chicago America/Denver America/Halifax America/Lima \
+	    America/Los_Angeles America/Mexico_City America/Montreal America/New_York \
+	    America/Phoenix America/Santiago America/Sao_Paulo America/Toronto \
+	    America/Vancouver Asia/Baghdad Asia/Bangkok Asia/Dhaka Asia/Dubai \
+	    Asia/Ho_Chi_Minh Asia/Hong_Kong Asia/Istanbul Asia/Jakarta Asia/Jerusalem \
+	    Asia/Karachi Asia/Kolkata Asia/Manila Asia/Riyadh Asia/Seoul Asia/Shanghai \
+	    Asia/Singapore Asia/Taipei Asia/Tehran Asia/Tokyo Atlantic/Reykjavik \
+	    Australia/Adelaide Australia/Brisbane Australia/Melbourne Australia/Perth \
+	    Australia/Sydney Europe/Amsterdam Europe/Athens Europe/Berlin \
+	    Europe/Brussels Europe/Bucharest Europe/Budapest Europe/Copenhagen \
+	    Europe/Dublin Europe/Helsinki Europe/Kyiv Europe/Lisbon Europe/London \
+	    Europe/Madrid Europe/Moscow Europe/Oslo Europe/Paris Europe/Prague \
+	    Europe/Rome Europe/Stockholm Europe/Vienna Europe/Warsaw Europe/Zurich \
+	    Indian/Reunion Pacific/Auckland Pacific/Honolulu Pacific/Noumea \
+	    Pacific/Tahiti; do
+		items[i]="$z|$z"
+		((i += 1))
+	done
+	items[i]="other|Another one..."
+	pick "Timezone" "$ZONE" "${items[@]}" || return
+	if [[ $PICK == other ]]; then
+		input "Timezone" "Timezone, as in Europe/Paris:" "$ZONE" || return
+		[[ -n $INPUT ]] && ZONE=$INPUT
+	else
+		ZONE=$PICK
+	fi
+}
+
+set_mirror() {
+	pick "Mirror" "$MIRROR" \
+		"https://cdn.openbsd.org/pub/OpenBSD|cdn.openbsd.org  (worldwide, the default)" \
+		"https://ftp.fr.openbsd.org/pub/OpenBSD|ftp.fr.openbsd.org  (France)" \
+		"https://ftp.hostserver.de/pub/OpenBSD|ftp.hostserver.de  (Germany)" \
+		"https://www.mirrorservice.org/pub/OpenBSD|mirrorservice.org  (United Kingdom)" \
+		"https://ftp.eu.openbsd.org/pub/OpenBSD|ftp.eu.openbsd.org  (Sweden)" \
+		"https://mirrors.mit.edu/pub/OpenBSD|mirrors.mit.edu  (United States)" \
+		"https://ftp.jaist.ac.jp/pub/OpenBSD|ftp.jaist.ac.jp  (Japan)" \
+		"https://mirror.aarnet.edu.au/pub/OpenBSD|mirror.aarnet.edu.au  (Australia)" \
+		"other|Another one..." || return
+	if [[ $PICK == other ]]; then
+		input "Mirror" "Address, up to and including /pub/OpenBSD:" "$MIRROR" || return
+		[[ -n $INPUT ]] && MIRROR=${INPUT%/}
+	else
+		MIRROR=$PICK
+	fi
+}
+
+set_disk() {
+	typeset d i=0
+	set -A items
+	for d in $(list_disks); do
+		items[i]="$d|$d  $(disk_size $d)"
+		((i += 1))
+	done
+	((i == 0)) && { msg "Disk" "No disk was found."; return; }
+	pick "Disk: all of it is erased" "$DISK" "${items[@]}" || return
+	DISK=$PICK
+	DISK_SIZE=$(disk_size $DISK)
+}
+
+set_crypt() {
+	pick "Disk encryption" "$CRYPT" \
+		"no|No" \
+		"yes|Yes  (a passphrase is asked at every boot)" || return
+	if [[ $PICK == yes ]]; then
+		password "Disk encryption" "Passphrase for the disk:" || return
+		CRYPT_PASS=$INPUT
+	else
+		CRYPT_PASS=
+	fi
+	CRYPT=$PICK
+}
+
+set_swap() {
+	pick "Swap" "$SWAP" \
+		"off|Created, not used  (turn it on later in /etc/fstab)" \
+		"on|Created and used" \
+		"none|None" || return
+	SWAP=$PICK
+}
+
+set_host() {
+	input "Hostname" "Name of this machine:" "$HOST" || return
+	if [[ -z $INPUT || $INPUT != +([a-zA-Z0-9-]) ]]; then
+		msg "Hostname" "Use letters, digits and hyphens only."
+		return
+	fi
+	HOST=$INPUT
+}
+
+set_rootpw() {
+	password "Root password" "Password for root:" || return
+	ROOTPW=$INPUT
+}
+
+set_user() {
+	input "User account" "Login name:" "$USER_" || return
+	if [[ $INPUT != [a-z_]*([a-z0-9_-]) || ${#INPUT} -gt 31 || $INPUT == root ]]; then
+		msg "User account" "Use lowercase letters, digits, - and _, starting with a letter."
+		return
+	fi
+	typeset name=$INPUT
+	password "User account" "Password for $name:" || return
+	USER_=$name USERPW=$INPUT
+}
+
+set_priv() {
+	pick "doas or sudo" "$PRIV" \
+		"doas|doas  (part of OpenBSD, nothing to download)" \
+		"sudo|sudo  (downloaded as a package)" || return
+	PRIV=$PICK
+}
+
+set_wm() {
+	pick "Window manager" "$WM" \
+		"evilwm|evilwm   floating, the barest: no bar, no menu" \
+		"cwm|cwm      floating, part of OpenBSD" \
+		"dwm|dwm      tiling, stock keys for now" \
+		"i3|i3       tiling, configured in a text file" \
+		"openbox|openbox  floating, with a right-click menu" \
+		"none|none     console only, X is not installed" || return
+	WM=$PICK
+}
+
+# ---- the summary -----------------------------------------------------------
+
+summary() {
+	typeset r=5 id m
+	m=$(missing)
+	if [[ -n $m ]]; then
+		IFS=$NL; set -- $m; unset IFS
+		msg "Install" "These are not set yet:" "" "$@"
+		return 1
+	fi
+	header "Summary" "Nothing has been written to the disk yet."
+	footer "Up/Down move   Enter select   Esc back"
+	r=6
+	for id in net kbd lang zone mirror disk crypt swap host user priv wm; do
+		at $r 3; print -n "$Y"; pad "$(label $id)" 22; print -n "$R"
+		print -rn -- "$(info $id | sed -n 1p | sed 's/^[^:]*: //')"
+		((r += 1))
+	done
+	((r += 1))
+	at $r 3; print -rn -- "${Y}Everything on $DISK will be erased.$R"
+	S_SEL=0
+	while :; do
+		at $((r + 2)) 3
+		if ((S_SEL == 0)); then
+			print -n "${BAR}> Back $R     Install  "
+		else
+			print -n "  Back     ${BAR}> Install $R"
+		fi
+		getkey
+		case $KEY in
+		up|down|j|k|h|l|none)	S_SEL=$((1 - S_SEL)) ;;
+		enter)	return $((1 - S_SEL)) ;;
+		esc)	return 1 ;;
+		esac
+	done
+}
+
+# ---- the installation ------------------------------------------------------
+
+# sh_ 'command': log it, and run it unless this is a dry run.
+# The command is a string so that pipes and redirections are logged as written;
+# it refers to variables by name, so no password ends up in the log.
+sh_() {
+	print -r -- "+ $1" >>$LOG
+	$DRY && return 0
+	eval "$1" >>$LOG 2>&1
+}
+
+STEP_ROW=5
+
+# step "text" function: show the text, run the function, show how it went
+step() {
+	((STEP_ROW >= ROWS - 2)) && { header "Installing"; footer "Log: $LOG"; STEP_ROW=5; }
+	at $STEP_ROW 3; print -rn -- "$1 "
+	print -r -- "== $1" >>$LOG
+	if $2; then
+		print -n "${Y}done$R"
+		((STEP_ROW += 1))
+		return 0
+	fi
+	print -n "${Y}FAILED$R"
+	((STEP_ROW += 2))
+	at $STEP_ROW 3; print -n "The last lines of $LOG:"
+	((STEP_ROW += 1))
+	sed -e :a -e '$q;N;7,$D;ba' $LOG | while IFS= read -r line; do
+		at $STEP_ROW 3; pad "$line" $((COLS - 4))
+		((STEP_ROW += 1))
+	done
+	at $((ROWS - 2)) 3; print -n "${BAR}> Leave to a shell $R"
+	footer "Enter continue"
+	getkey
+	tty_end
+	exit 1
+}
+
+s_mirror() {
+	SETURL=$MIRROR/$REL/$ARCH
+	sh_ 'mkdir -p $WORK' &&
+	sh_ 'ftp -V -w 30 -o $WORK/SHA256.sig "$SETURL/SHA256.sig"' &&
+	sh_ 'signify -Vep /etc/signify/openbsd-$VER-base.pub -x $WORK/SHA256.sig -m $WORK/SHA256'
+}
+
+s_disk() {
+	typeset fd='fdisk -iy'
+	$EFI && fd='fdisk -gy -b 532480'
+	ROOTDISK=$DISK
+	sh_ 'cd /dev && sh MAKEDEV $DISK' || return
+	sh_ "$fd \$DISK" || return
+	if [[ $CRYPT == yes ]]; then
+		sh_ "echo 'RAID *' | disklabel -w -A -T- \$DISK" || return
+		sh_ 'print -r -- "$CRYPT_PASS" | bioctl -Cforce -cC -l${DISK}a -s softraid0' || return
+		if ! $DRY; then
+			ROOTDISK=$(bioctl softraid0 | sed -n 's/^softraid0.*\(sd[0-9]*\).*/\1/p' | sed -n '$p')
+			[[ -n $ROOTDISK ]] || return
+		fi
+		sh_ 'cd /dev && sh MAKEDEV $ROOTDISK' || return
+		sh_ "$fd \$ROOTDISK" || return
+	fi
+	if [[ $SWAP == none ]]; then
+		sh_ 'print "/ 1G-* 100%" >$WORK/tmpl'
+	else
+		sh_ 'print "/ 1G-* 90%\nswap 128M-1G 10%" >$WORK/tmpl'
+	fi
+	sh_ 'disklabel -T $WORK/tmpl -F $WORK/fstab -w -A $ROOTDISK' || return
+	if [[ $SWAP == off ]]; then
+		# The kernel always swaps on partition b of the root disk.
+		# Moving it to d leaves it there, unused, until fstab says otherwise.
+		sh_ 'set -- $(disklabel $ROOTDISK | sed -n "s/^  b: *\([0-9]*\) *\([0-9]*\) .*/\1 \2/p")
+		     print "d b\na d\n$2\n$1\nswap\nw\nq" | disklabel -E $ROOTDISK' || return
+	fi
+	sh_ 'newfs -q ${ROOTDISK}a' &&
+	sh_ 'mount -o async,noatime /dev/${ROOTDISK}a /mnt'
+}
+
+# fetch_set FILE: download to the new disk, compare the checksum with the
+# signed list, and only then unpack.
+fetch_set() {
+	F=$1
+	sh_ 'mkdir -p /mnt/tmp/pf' &&
+	sh_ 'ftp -V -o - "$SETURL/$F" | sha256 -ph $WORK/h >/mnt/tmp/pf/$F' &&
+	sh_ 'fgrep -qx "SHA256 ($F) = $(cat $WORK/h)" $WORK/SHA256' || return
+	case $F in
+	bsd*)	sh_ 'mv /mnt/tmp/pf/$F /mnt/$F' ;;
+	*)	sh_ 'tar -zxphf /mnt/tmp/pf/$F -C /mnt && rm /mnt/tmp/pf/$F' ;;
+	esac
+}
+
+s_kernel() {
+	fetch_set bsd || return
+	if ((NCPU > 1)); then
+		fetch_set bsd.mp || return
+		sh_ 'mv /mnt/bsd /mnt/bsd.sp && mv /mnt/bsd.mp /mnt/bsd' || return
+	fi
+	sh_ 'chmod 600 /mnt/bsd*'
+}
+
+s_base() {
+	fetch_set base$VER.tgz &&
+	sh_ 'tar -zxphf /mnt/var/sysmerge/etc.tgz -C /mnt'
+}
+
+s_x() {
+	typeset s
+	for s in xbase xshare xfont xserv; do
+		fetch_set $s$VER.tgz || return
+	done
+	sh_ 'tar -zxphf /mnt/var/sysmerge/xetc.tgz -C /mnt'
+}
+
+# The files a normal OpenBSD install writes, plus the short list of daemons
+# that are turned off.
+write_config() {
+	typeset root swap hn=/mnt/etc/hostname.$NET_IF enc
+
+	# fstab: the root, and the swap line, which is a comment when swap is off
+	root=$(sed -n 's/^\([0-9a-f]*\.a\) .*/\1/p' $WORK/fstab)
+	[[ -n $root ]] || return
+	print "$root / ffs rw,noatime 1 1" >/mnt/etc/fstab
+	case $SWAP in
+	on)	print "${root%.a}.b none swap sw" >>/mnt/etc/fstab ;;
+	off)	print "#${root%.a}.d none swap sw" >>/mnt/etc/fstab ;;
+	esac
+
+	print -r -- "$HOST" >/mnt/etc/myname
+	print "127.0.0.1\tlocalhost\n::1\t\tlocalhost" >/mnt/etc/hosts
+	print -r -- "127.0.0.1	$HOST" >>/mnt/etc/hosts	# X looks the name up
+	print -r -- "$KBD" >/mnt/etc/kbdtype
+	print -r -- "$MIRROR" >/mnt/etc/installurl
+	[[ -s /etc/resolv.conf ]] && cp /etc/resolv.conf /mnt/etc/resolv.conf
+
+	(umask 027
+	 : >$hn
+	 if [[ -n $NET_SSID ]]; then
+		if [[ -n $NET_KEY ]]; then
+			print -r -- "join \"$NET_SSID\" wpakey \"$NET_KEY\"" >>$hn
+		else
+			print -r -- "join \"$NET_SSID\"" >>$hn
+		fi
+	 fi
+	 print "inet autoconf" >>$hn)
+
+	if [[ -f /mnt/usr/share/zoneinfo/$ZONE ]]; then
+		ln -sf /usr/share/zoneinfo/$ZONE /mnt/etc/localtime
+	else
+		print "no such timezone: $ZONE, keeping UTC"
+		ln -sf /usr/share/zoneinfo/UTC /mnt/etc/localtime
+	fi
+
+	cat >/mnt/etc/rc.conf.local <<'EOF'
+# Pufferfish BSD: nothing in the background.
+# dhcpleased and resolvd stay on, because the network needs them.
+# To turn one back on:  rcctl enable NAME && rcctl start NAME
+cron_flags=NO
+ntpd_flags=NO
+pflogd_flags=NO
+slaacd_flags=NO
+smtpd_flags=NO
+sndiod_flags=NO
+sshd_flags=NO
+syslogd_flags=NO
+EOF
+
+	print "Pufferfish BSD, on OpenBSD $REL.\n" >/mnt/etc/motd
+
+	# X without a kernel graphics driver needs this, as the OpenBSD installer sets it
+	[[ $WM != none ]] && print "machdep.allowaperture=2" >>/mnt/etc/sysctl.conf
+
+	# the accounts, as the OpenBSD installer writes them
+	enc=$(encrypt -b a -- "$USERPW")
+	print -r -- "$USER_:$enc:1000:1000:staff:0:0:$USER_:/home/$USER_:/bin/ksh" >>/mnt/etc/master.passwd
+	print -r -- "$USER_:*:1000:" >>/mnt/etc/group
+	sed -i -e "s@^wheel:.:0:root\$@wheel:*:0:root,$USER_@" /mnt/etc/group
+	mkdir -p /mnt/home/$USER_
+	(cd /mnt/etc/skel && pax -rw -k -pe . /mnt/home/$USER_)
+	enc=$(encrypt -b a -- "$ROOTPW")
+	sed -i -e "s@^root::@root:$enc:@" /mnt/etc/master.passwd
+	pwd_mkdb -p -d /mnt/etc /etc/master.passwd || return
+
+	print -r -- "export LANG=$LANG_.UTF-8 LC_CTYPE=$LANG_.UTF-8" >>/mnt/home/$USER_/.profile
+
+	[[ $PRIV == doas ]] && print "permit persist :wheel" >/mnt/etc/doas.conf
+
+	dd if=/dev/random of=/mnt/etc/random.seed bs=512 count=1 status=none
+	dd if=/dev/random of=/mnt/var/db/host.random bs=65536 count=1 status=none
+	chmod 600 /mnt/etc/random.seed /mnt/var/db/host.random
+	sha256 /mnt/bsd | (umask 077; sed 's,/mnt,,' >/mnt/var/db/kernel.SHA256)
+	print "/usr/sbin/fw_update" >>/mnt/etc/rc.firsttime
+}
+
+s_config() { sh_ 'write_config'; }
+
+s_dev() { sh_ '(cd /mnt/dev && sh MAKEDEV all)'; }
+
+# Packages for the chosen window manager. cwm itself is in xbase.
+wm_packages() {
+	case $WM in
+	evilwm)		print "evilwm dillo" ;;
+	cwm)		print "lemonbar dillo" ;;
+	dwm)		print "dwm dmenu dillo" ;;
+	i3)		print "i3 i3status dmenu dillo" ;;
+	openbox)	print "openbox dmenu lemonbar dillo" ;;
+	esac
+}
+
+s_packages() {
+	PKGS=$(wm_packages)
+	[[ $PRIV == sudo ]] && PKGS="$PKGS sudo--"
+	[[ -z $PKGS ]] && return 0
+	sh_ 'chroot /mnt /sbin/ldconfig /usr/X11R6/lib /usr/local/lib' &&
+	sh_ 'chroot /mnt /usr/sbin/pkg_add -I $PKGS' || return
+	if [[ $PRIV == sudo ]]; then
+		sh_ 'print "%wheel ALL=(ALL) SETENV: ALL" >/mnt/etc/sudoers.d/wheel && chmod 440 /mnt/etc/sudoers.d/wheel'
+	fi
+}
+
+# The X layout name for a console layout name: fr.dvorak -> fr, uk -> gb
+xkb_layout() {
+	typeset k=${KBD%%.*}
+	case $k in
+	uk)	print gb ;;
+	sv)	print se ;;
+	sf)	print "ch fr" ;;
+	sg)	print "ch de" ;;
+	jp)	print jp ;;
+	*)	print $k ;;
+	esac
+}
+
+# The dot files: black and yellow, Super+Enter for a terminal, Super+Q to close,
+# Super+D for the launcher, Super+B for the browser, Super+drag to move and resize.
+write_desktop() {
+	typeset h=/mnt/home/$USER_ dmenu="dmenu_run -nb '#000000' -nf '#f4f1e4' -sb '#f2ca30' -sf '#000000'"
+
+	cat >$h/.Xresources <<'EOF'
+XTerm*faceName: DejaVu Sans Mono
+XTerm*faceSize: 11
+XTerm*background: #000000
+XTerm*foreground: #f4f1e4
+XTerm*cursorColor: #f2ca30
+XTerm*scrollBar: false
+XTerm*metaSendsEscape: true
+EOF
+
+	cat >$h/.pufferfish-bar <<'EOF'
+#!/bin/sh
+# The status bar for cwm and openbox: the clock, and the battery if there is one.
+while :; do
+	b=$(apm -l 2>/dev/null)
+	[ "$b" = 255 ] && b=
+	echo " Pufferfish BSD%{r}${b:+battery $b%   }$(date '+%a %d %b  %H:%M') "
+	sleep 20
+done | lemonbar -g x18 -B '#000000' -F '#f2ca30'
+EOF
+	chmod 755 $h/.pufferfish-bar
+
+	{
+		print '#!/bin/sh'
+		print 'xrdb -merge $HOME/.Xresources'
+		print 'xsetroot -solid "#000000"'
+		print "setxkbmap $(xkb_layout)"
+		case $WM in
+		cwm)		print '$HOME/.pufferfish-bar &'; print 'exec cwm' ;;
+		openbox)	print '$HOME/.pufferfish-bar &'; print 'exec openbox' ;;
+		i3)		print 'exec i3' ;;
+		dwm)		print 'exec dwm' ;;
+		evilwm)		print 'exec evilwm' ;;
+		esac
+	} >$h/.xinitrc
+	chmod 755 $h/.xinitrc
+
+	case $WM in
+	evilwm)
+		cat >$h/.evilwmrc <<'EOF'
+term xterm
+bw 2
+fg #f2ca30
+bg #333333
+mask1 mod4
+mask2 mod4
+bind mask1+q=delete
+bind button3=resize
+EOF
+		;;
+	cwm)
+		cat >$h/.cwmrc <<'EOF'
+# Pufferfish BSD: cwm. 4 is the Super key.
+borderwidth 2
+gap 18 0 0 0
+color activeborder "#f2ca30"
+color inactiveborder "#333333"
+color menubg "#000000"
+color menufg "#f2ca30"
+color font "#f4f1e4"
+color selfont "#000000"
+command term xterm
+command browser dillo
+bind-key 4-Return terminal
+bind-key 4-q window-close
+bind-key 4-d menu-exec
+bind-key 4-b dillo
+bind-key 4-f window-fullscreen
+bind-key 4-Tab window-cycle
+bind-mouse 4-1 window-move
+bind-mouse 4-3 window-resize
+EOF
+		;;
+	i3)
+		mkdir -p $h/.config/i3
+		cat >$h/.config/i3/config <<EOF
+# i3 config file (v4)
+# Pufferfish BSD: i3. Mod4 is the Super key.
+set \$mod Mod4
+font pango:DejaVu Sans Mono 10
+floating_modifier \$mod
+default_border pixel 2
+bindsym \$mod+Return exec xterm
+bindsym \$mod+q kill
+bindsym \$mod+d exec $dmenu
+bindsym \$mod+b exec dillo
+bindsym \$mod+f fullscreen toggle
+bindsym \$mod+space floating toggle
+bindsym \$mod+Left focus left
+bindsym \$mod+Down focus down
+bindsym \$mod+Up focus up
+bindsym \$mod+Right focus right
+bindsym \$mod+Shift+Left move left
+bindsym \$mod+Shift+Down move down
+bindsym \$mod+Shift+Up move up
+bindsym \$mod+Shift+Right move right
+bindsym \$mod+1 workspace number 1
+bindsym \$mod+2 workspace number 2
+bindsym \$mod+3 workspace number 3
+bindsym \$mod+4 workspace number 4
+bindsym \$mod+Shift+1 move container to workspace number 1
+bindsym \$mod+Shift+2 move container to workspace number 2
+bindsym \$mod+Shift+3 move container to workspace number 3
+bindsym \$mod+Shift+4 move container to workspace number 4
+bindsym \$mod+Shift+r restart
+bindsym \$mod+Shift+e exit
+# class                 border  backgr. text    indicator child_border
+client.focused          #f2ca30 #f2ca30 #000000 #f2ca30   #f2ca30
+client.focused_inactive #333333 #000000 #f4f1e4 #333333   #333333
+client.unfocused        #333333 #000000 #8f8a76 #333333   #333333
+bar {
+	status_command i3status
+	position top
+	colors {
+		background #000000
+		statusline #f2ca30
+		focused_workspace  #f2ca30 #f2ca30 #000000
+		inactive_workspace #000000 #000000 #8f8a76
+	}
+}
+EOF
+		cat >$h/.i3status.conf <<'EOF'
+general {
+	colors = false
+	interval = 20
+}
+order += "battery 0"
+order += "tztime local"
+battery 0 {
+	format = "battery %percentage"
+	format_down = ""
+}
+tztime local {
+	format = "%a %d %b  %H:%M"
+}
+EOF
+		;;
+	openbox)
+		mkdir -p $h/.config/openbox $h/.themes/Pufferfish/openbox-3
+		cat >$h/.config/openbox/rc.xml <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Pufferfish BSD: openbox. W is the Super key. -->
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <theme>
+    <name>Pufferfish</name>
+    <titleLayout>LC</titleLayout>
+    <font place="ActiveWindow"><name>DejaVu Sans Mono</name><size>9</size></font>
+    <font place="InactiveWindow"><name>DejaVu Sans Mono</name><size>9</size></font>
+    <font place="MenuHeader"><name>DejaVu Sans Mono</name><size>9</size></font>
+    <font place="MenuItem"><name>DejaVu Sans Mono</name><size>9</size></font>
+  </theme>
+  <desktops><number>4</number></desktops>
+  <margins><top>18</top></margins>
+  <keyboard>
+    <keybind key="W-Return"><action name="Execute"><command>xterm</command></action></keybind>
+    <keybind key="W-q"><action name="Close"/></keybind>
+    <keybind key="W-d"><action name="Execute"><command>$dmenu</command></action></keybind>
+    <keybind key="W-b"><action name="Execute"><command>dillo</command></action></keybind>
+    <keybind key="W-f"><action name="ToggleFullscreen"/></keybind>
+    <keybind key="W-Tab"><action name="NextWindow"/></keybind>
+  </keyboard>
+  <mouse>
+    <context name="Frame">
+      <mousebind button="W-Left" action="Press"><action name="Focus"/><action name="Raise"/></mousebind>
+      <mousebind button="W-Left" action="Drag"><action name="Move"/></mousebind>
+      <mousebind button="W-Right" action="Drag"><action name="Resize"/></mousebind>
+    </context>
+    <context name="Titlebar">
+      <mousebind button="Left" action="Press"><action name="Focus"/><action name="Raise"/></mousebind>
+      <mousebind button="Left" action="Drag"><action name="Move"/></mousebind>
+    </context>
+    <context name="Client">
+      <mousebind button="Left" action="Press"><action name="Focus"/><action name="Raise"/></mousebind>
+    </context>
+    <context name="Close">
+      <mousebind button="Left" action="Click"><action name="Close"/></mousebind>
+    </context>
+    <context name="Root">
+      <mousebind button="Right" action="Press"><action name="ShowMenu"><menu>root-menu</menu></action></mousebind>
+    </context>
+  </mouse>
+  <menu><file>menu.xml</file></menu>
+</openbox_config>
+EOF
+		cat >$h/.config/openbox/menu.xml <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_menu xmlns="http://openbox.org/3.4/menu">
+  <menu id="root-menu" label="Pufferfish BSD">
+    <item label="Terminal"><action name="Execute"><command>xterm</command></action></item>
+    <item label="Browser"><action name="Execute"><command>dillo</command></action></item>
+    <separator/>
+    <item label="Reload"><action name="Reconfigure"/></item>
+    <item label="Log out"><action name="Exit"/></item>
+  </menu>
+</openbox_menu>
+EOF
+		cat >$h/.themes/Pufferfish/openbox-3/themerc <<'EOF'
+border.width: 2
+padding.width: 4
+padding.height: 3
+window.handle.width: 0
+window.active.border.color: #f2ca30
+window.inactive.border.color: #333333
+window.active.title.bg: flat solid
+window.active.title.bg.color: #f2ca30
+window.active.label.bg: parentrelative
+window.active.label.text.color: #000000
+window.active.button.unpressed.bg: parentrelative
+window.active.button.unpressed.image.color: #000000
+window.inactive.title.bg: flat solid
+window.inactive.title.bg.color: #000000
+window.inactive.label.bg: parentrelative
+window.inactive.label.text.color: #8f8a76
+window.inactive.button.unpressed.bg: parentrelative
+window.inactive.button.unpressed.image.color: #8f8a76
+menu.border.color: #f2ca30
+menu.title.bg: flat solid
+menu.title.bg.color: #000000
+menu.title.text.color: #f2ca30
+menu.items.bg: flat solid
+menu.items.bg.color: #000000
+menu.items.text.color: #f4f1e4
+menu.items.active.bg: flat solid
+menu.items.active.bg.color: #f2ca30
+menu.items.active.text.color: #000000
+EOF
+		;;
+	esac
+
+	chown -R 1000:1000 $h
+}
+
+s_desktop() { sh_ 'write_desktop'; }
+
+s_boot() {
+	sh_ 'rm -rf /mnt/tmp/pf' &&
+	sh_ 'installboot -cr /mnt $ROOTDISK' &&
+	sh_ 'chown -R 1000:1000 /mnt/home/$USER_' &&
+	sh_ 'sync; umount /mnt'
+}
+
+do_install() {
+	: >$LOG
+	header "Installing"
+	footer "Log: $LOG"
+	STEP_ROW=5
+	step "Checking the mirror" s_mirror
+	step "Preparing $DISK" s_disk
+	step "Fetching the kernel" s_kernel
+	step "Fetching the base system (this is the long one)" s_base
+	[[ $WM != none ]] && step "Fetching X" s_x
+	step "Writing the configuration" s_config
+	step "Making device nodes" s_dev
+	[[ $WM != none || $PRIV == sudo ]] && step "Fetching packages" s_packages
+	[[ $WM != none ]] && step "Setting up $WM" s_desktop
+	step "Installing the boot loader" s_boot
+	((STEP_ROW += 1))
+	at $STEP_ROW 3
+	if $DRY; then
+		print -n "Dry run: nothing was changed. The commands are in $LOG."
+	else
+		print -n "${Y}Pufferfish BSD is installed.$R Remove the install media."
+	fi
+	at $((STEP_ROW + 2)) 3
+	$DRY && print -n "${BAR}> Quit $R" || print -n "${BAR}> Reboot $R"
+	footer "Enter continue"
+	getkey
+	tty_end
+	$DRY || reboot
+	exit 0
+}
+
+# ---- main ------------------------------------------------------------------
+
+screen_size
+tty_start
+M_SEL=0
+draw_main
+while :; do
+	getkey
+	case $KEY in
+	up|k)	move -1 ;;
+	down|j)	move 1 ;;
+	enter)
+		case ${M_ID[M_SEL]} in
+		install) summary && do_install ;;
+		*)	set_${M_ID[M_SEL]} ;;
+		esac
+		draw_main ;;
+	q|esc)
+		pick "Quit the installer?" no "no|No, go back" "yes|Yes, quit" &&
+			[[ $PICK == yes ]] && { tty_end; exit 0; }
+		draw_main ;;
+	esac
+done
