@@ -1,0 +1,54 @@
+/* Pufferfish BSD website: black and yellow, monospace, no images, no JavaScript. */
+:root { --y: #f2ca30; --w: #f4f1e4; --dim: #8f8a76; --bg: #000; color-scheme: dark; }
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--w);
+  font: 15px/1.7 ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+}
+::selection { background: var(--y); color: var(--bg); }
+a { color: var(--y); text-underline-offset: 4px; text-decoration-thickness: 1px; }
+a:focus-visible { outline: 1px solid var(--y); outline-offset: 3px; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 0 24px; }
+
+/* title bar and menu */
+.bar { display: block; background: var(--y); color: var(--bg); text-align: center; font-weight: 700; padding: 2px 24px; text-decoration: none; }
+nav { display: flex; flex-wrap: wrap; gap: 4px 3ch; padding-top: 18px; padding-bottom: 18px; border-bottom: 1px solid var(--dim); }
+nav a { color: var(--w); text-decoration: none; }
+nav a:hover { color: var(--y); }
+nav a[aria-current] { color: var(--y); }
+nav a[aria-current]::before { content: "> "; }
+
+main { padding-bottom: 96px; }
+h1 { margin: 56px 0 0; font-size: clamp(34px, 9vw, 60px); line-height: 1.05; letter-spacing: -0.03em; color: var(--y); }
+.lead { margin: 16px 0 0; max-width: 46ch; }
+h2 { margin: 64px 0 20px; padding-bottom: 6px; border-bottom: 1px solid var(--y); font-size: inherit; color: var(--y); text-transform: uppercase; letter-spacing: 0.16em; }
+p { margin: 0 0 16px; max-width: 64ch; }
+.more { margin-top: 32px; display: flex; flex-wrap: wrap; gap: 8px 4ch; }
+code { font: inherit; color: var(--y); }
+
+/* home: the logo and the facts beside it */
+.fetch { display: flex; flex-wrap: wrap; align-items: center; gap: 24px 40px; padding-top: 48px; }
+.fetch pre { margin: 0; color: var(--y); font: inherit; font-size: clamp(9px, 2.6vw, 13px); line-height: 1.2; }
+.fetch pre i { font-style: normal; color: var(--w); }
+dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 0 2ch; max-width: 68ch; }
+dt { color: var(--y); }
+dd { margin: 0; }
+dl.rows { gap: 10px 3ch; }
+
+/* numbered lists */
+ol { margin: 0; padding: 0; list-style: none; counter-reset: n; }
+ol li { counter-increment: n; display: grid; grid-template-columns: 4ch 1fr; margin-bottom: 20px; max-width: 68ch; }
+ol li::before { content: counter(n, decimal-leading-zero); color: var(--y); }
+ol b { display: block; color: var(--y); font-weight: 700; }
+ol.short li { margin-bottom: 4px; }
+
+/* the installer preview */
+.screen { margin: 0 0 16px; padding: 0 0 14px; border: 1px solid var(--dim); overflow-x: auto; font: inherit; font-size: clamp(9px, 2.7vw, 14px); line-height: 1.45; }
+.screen b { display: block; background: var(--y); color: var(--bg); text-align: center; margin-bottom: 14px; }
+.screen i { font-style: normal; color: var(--y); }
+.screen u { text-decoration: none; background: var(--y); color: var(--bg); }
+
+footer { margin-top: 88px; padding-top: 14px; border-top: 1px solid var(--dim); color: var(--dim); font-size: 13px; }
+footer p { margin: 0 0 4px; max-width: none; }

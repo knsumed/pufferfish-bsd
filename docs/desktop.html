@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desktop - Pufferfish BSD</title>
+<meta name="description" content="The window managers Pufferfish BSD offers, and how each is set up.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <a class="bar" href="index.html">Pufferfish BSD</a>
+  <nav class="wrap">
+    <a href="philosophy.html">Philosophy</a>
+    <a href="install.html">Install</a>
+    <a href="desktop.html" aria-current="page">Desktop</a>
+    <a href="source.html">Source</a>
+  </nav>
+</header>
+
+<main class="wrap">
+<h1>Desktop</h1>
+<p class="lead">Four window managers. You pick one in the installer, and it arrives already set up.</p>
+
+<h2>Window managers</h2>
+<dl class="rows">
+  <dt>cwm</dt><dd>OpenBSD's own window manager. Floating, and the lightest of the four.</dd>
+  <dt>dwm</dt><dd>Tiling, written in C, configured by recompiling it.</dd>
+  <dt>i3</dt><dd>Tiling, configured in a text file.</dd>
+  <dt>openbox</dt><dd>Floating, with a right-click menu.</dd>
+</dl>
+
+<h2>The same in all four</h2>
+<dl class="rows">
+  <dt>Super + Enter</dt><dd>Open a terminal.</dd>
+  <dt>Super + Q</dt><dd>Close the window.</dd>
+  <dt>Super + drag</dt><dd>Move or resize a window. Any window can float, in the tiling ones too.</dd>
+  <dt>colors</dt><dd>Black and yellow.</dd>
+</dl>
+
+<h2>What comes with it</h2>
+<ol class="short">
+  <li><div>A status bar.</div></li>
+  <li><div>A launcher.</div></li>
+  <li><div>A terminal.</div></li>
+  <li><div>A web browser.</div></li>
+</ol>
+<p style="margin-top:20px">X is Xenocara, as in OpenBSD. There is no login manager: you log in on the console and run <code>startx</code>.</p>
+
+<footer>
+  <p>Pufferfish BSD is not affiliated with the OpenBSD project.</p>
+  <p>The fish is OpenBSD's, as fastfetch draws it. No JavaScript, no images.</p>
+</footer>
+</main>
+
+</body>
+</html>

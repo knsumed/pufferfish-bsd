@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Source - Pufferfish BSD</title>
+<meta name="description" content="Where the Pufferfish BSD source is, its license, and how software is installed and updated.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <a class="bar" href="index.html">Pufferfish BSD</a>
+  <nav class="wrap">
+    <a href="philosophy.html">Philosophy</a>
+    <a href="install.html">Install</a>
+    <a href="desktop.html">Desktop</a>
+    <a href="source.html" aria-current="page">Source</a>
+  </nav>
+</header>
+
+<main class="wrap">
+<h1>Source</h1>
+<p class="lead">Everything is in one repository, under the ISC license, the one OpenBSD uses.</p>
+<p class="more"><a href="https://github.com/knsumed/pufferfish-bsd">github.com/knsumed/pufferfish-bsd &rarr;</a></p>
+
+<h2>Layout</h2>
+<dl class="rows">
+  <dt>docs/</dt><dd>This website: five HTML files and one stylesheet. No build step.</dd>
+  <dt>installer/</dt><dd>The installer. Not written yet.</dd>
+  <dt>iso/</dt><dd>The scripts that strip an OpenBSD ISO down and add the installer. Not written yet.</dd>
+</dl>
+
+<h2>Software</h2>
+<dl class="rows">
+  <dt>pkg_add</dt><dd>Binary packages from OpenBSD. The default.</dd>
+  <dt>ports</dt><dd>Build from source, if you want to.</dd>
+  <dt>syspatch</dt><dd>Security fixes for the base system, as in OpenBSD.</dd>
+  <dt>sysupgrade</dt><dd>Moves to the next OpenBSD release.</dd>
+</dl>
+
+<h2>Status</h2>
+<p>In development, by one person. The numbers on this site are the limits the project is held to, not measurements.</p>
+
+<footer>
+  <p>Pufferfish BSD is not affiliated with the OpenBSD project.</p>
+  <p>The fish is OpenBSD's, as fastfetch draws it. No JavaScript, no images.</p>
+</footer>
+</main>
+
+</body>
+</html>

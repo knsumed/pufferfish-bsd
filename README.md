@@ -13,6 +13,6 @@ In development: there is no ISO yet, and the numbers above are limits, not measu
 
 | Path | What it is |
 | --- | --- |
-| `docs/index.html` | The website: one static file, no build step. GitHub Pages can serve it from `/docs`. |
+| `docs/` | The website: five static pages (home, philosophy, install, desktop, source) and one stylesheet, no build step. GitHub Pages can serve it from `/docs`. |
 
 Pufferfish BSD is not affiliated with the OpenBSD project.
