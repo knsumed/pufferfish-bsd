@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Philosophy - Pufferfish BSD</title>
+<meta name="description" content="The six rules Pufferfish BSD is built by. No bloat.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <a class="bar" href="index.html">Pufferfish BSD</a>
+  <nav class="wrap">
+    <a href="philosophy.html" aria-current="page">Philosophy</a>
+    <a href="install.html">Install</a>
+    <a href="desktop.html">Desktop</a>
+    <a href="source.html">Source</a>
+  </nav>
+</header>
+
+<main class="wrap">
+<h1>Philosophy</h1>
+<p class="lead">No bloat. Six rules, and every decision in the project has to pass all of them.</p>
+
+<h2>The rules</h2>
+<ol>
+  <li><div><b>Nothing you did not choose.</b>The ISO boots to a console. It carries no desktop, no browser and no window manager. You pick one in the installer, and only that one is downloaded.</div></li>
+  <li><div><b>Small is a number.</b>Under 150 MB of RAM with a window manager running, and an ISO under 200 MB. A feature that breaks either limit does not go in.</div></li>
+  <li><div><b>Nothing in the background.</b>No daemon starts at boot by default. If a process is running, you started it.</div></li>
+  <li><div><b>Take away, don't add.</b>This is OpenBSD with less, not a fork with more. syspatch, sysupgrade, pkg_add and ports work as they do upstream.</div></li>
+  <li><div><b>Simple enough to read.</b>The installer is a shell script and dialog. You can read all of it before you trust it with your disk.</div></li>
+  <li><div><b>Old hardware counts.</b>It is built for the laptop in the drawer: amd64, arm64 and i386. The reference machine has 512 MB of RAM.</div></li>
+</ol>
+
+<h2>The limits</h2>
+<dl class="rows">
+  <dt>memory</dt><dd>Under 150 MB, measured idle with the window manager running. The goal is 100 MB.</dd>
+  <dt>iso</dt><dd>Under 200 MB. The hard limit is 600 MB.</dd>
+  <dt>daemons</dt><dd>None at boot.</dd>
+</dl>
+
+<footer>
+  <p>Pufferfish BSD is not affiliated with the OpenBSD project.</p>
+  <p>The fish is OpenBSD's, as fastfetch draws it. No JavaScript, no images.</p>
+</footer>
+</main>
+
+</body>
+</html>

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install - Pufferfish BSD</title>
+<meta name="description" content="How Pufferfish BSD is installed: a console ISO and a short text installer.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <a class="bar" href="index.html">Pufferfish BSD</a>
+  <nav class="wrap">
+    <a href="philosophy.html">Philosophy</a>
+    <a href="install.html" aria-current="page">Install</a>
+    <a href="desktop.html">Desktop</a>
+    <a href="source.html">Source</a>
+  </nav>
+</header>
+
+<main class="wrap">
+<h1>Install</h1>
+<p class="lead">There is no ISO to download yet. This page describes the installer being built.</p>
+
+<h2>The ISO</h2>
+<dl class="rows">
+  <dt>size</dt><dd>Under 200 MB. Console only: no X, no window manager on it.</dd>
+  <dt>boot</dt><dd>BIOS and UEFI, from USB or CD.</dd>
+  <dt>arch</dt><dd>amd64, arm64 and i386.</dd>
+  <dt>network</dt><dd>Needed during the install: the window manager comes from <code>pkg_add</code>.</dd>
+</dl>
+
+<h2>The installer</h2>
+<p>One screen. The menu is on the left, the current value is on the right. Set each entry, then choose Install.</p>
+<pre class="screen" role="img" aria-label="Preview of the installer: a menu on the left and an info box on the right showing Timezone: UTC"><b>Pufferfish installer</b>
+   Internet connection   <i>&#9484;&#9472; Info &#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9488;</i>
+   Keyboard layout       <i>&#9474;</i> Timezone: UTC          <i>&#9474;</i>
+   Language              <i>&#9474;</i>                        <i>&#9474;</i>
+ <u>&gt; Timezone           </u>   <i>&#9474;</i>                        <i>&#9474;</i>
+   Disk                  <i>&#9474;</i>                        <i>&#9474;</i>
+   Disk encryption       <i>&#9474;</i>                        <i>&#9474;</i>
+   Hostname              <i>&#9474;</i>                        <i>&#9474;</i>
+   Root password         <i>&#9474;</i>                        <i>&#9474;</i>
+   User account          <i>&#9474;</i>                        <i>&#9474;</i>
+   doas or sudo          <i>&#9474;</i>                        <i>&#9474;</i>
+   Window manager        <i>&#9474;</i>                        <i>&#9474;</i>
+   Install               <i>&#9492;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9496;</i></pre>
+<p>A preview of the design, not a screenshot.</p>
+
+<h2>What it does</h2>
+<ol>
+  <li><div><b>Asks.</b>Network, keyboard, language, timezone, disk, hostname, passwords, one user, doas or sudo, and a window manager.</div></li>
+  <li><div><b>Shows a summary.</b>Nothing is written to the disk before you confirm it.</div></li>
+  <li><div><b>Installs.</b>The whole disk is used. Encryption is optional. Swap is created but left off.</div></li>
+  <li><div><b>Fetches your window manager.</b>Only the one you picked, with <code>pkg_add</code>.</div></li>
+</ol>
+
+<footer>
+  <p>Pufferfish BSD is not affiliated with the OpenBSD project.</p>
+  <p>The fish is OpenBSD's, as fastfetch draws it. No JavaScript, no images.</p>
+</footer>
+</main>
+
+</body>
+</html>
