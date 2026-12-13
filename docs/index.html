@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pufferfish BSD</title>
-<meta name="description" content="Pufferfish BSD is OpenBSD with everything optional taken out. No bloat: under 150 MB of RAM with a window manager running.">
+<meta name="description" content="Pufferfish BSD is OpenBSD with everything optional taken out: a 6 MB install ISO and a desktop that idles at about 49 MB of RAM.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -48,18 +48,21 @@ __J  _   _.     &gt;-'  )<i>._.   </i>|-'
 </pre>
 <dl>
   <dt>os</dt><dd>Pufferfish BSD</dd>
-  <dt>base</dt><dd>OpenBSD, latest release</dd>
-  <dt>kernel</dt><dd>OpenBSD, stripped down</dd>
-  <dt>wm</dt><dd>cwm, dwm, i3 or openbox</dd>
-  <dt>memory</dt><dd>under 150 MB, goal 100</dd>
-  <dt>iso</dt><dd>under 200 MB</dd>
-  <dt>arch</dt><dd>amd64, arm64, i386</dd>
+  <dt>base</dt><dd>OpenBSD 8.0</dd>
+  <dt>kernel</dt><dd>OpenBSD GENERIC; a lean one is in progress</dd>
+  <dt>wm</dt><dd>evilwm, cwm, dwm, i3 or openbox</dd>
+  <dt>terminal</dt><dd>st</dd>
+  <dt>memory</dt><dd>about 49 MB idle with evilwm</dd>
+  <dt>iso</dt><dd>about 6 MB, network install</dd>
+  <dt>boot</dt><dd>BIOS, UEFI, Ventoy</dd>
+  <dt>arch</dt><dd>amd64</dd>
   <dt>license</dt><dd>ISC</dd>
 </dl>
 </div>
 
 <h1>No bloat.</h1>
 <p class="lead">Pufferfish BSD is OpenBSD with everything optional taken out. Nothing is installed, and nothing runs, unless you asked for it.</p>
+<p>Not released yet: there is no ISO to download. The numbers on this site were measured in virtual machines.</p>
 <p class="more"><a href="philosophy.html">Read the philosophy &rarr;</a> <a href="install.html">Install &rarr;</a></p>
 
 <footer>

@@ -647,7 +647,7 @@ set_priv() {
 
 set_wm() {
 	pick "Window manager" "$WM" \
-		"evilwm|evilwm   floating, the barest: no bar, no menu" \
+		"evilwm|evilwm   floating, the lightest: no launcher" \
 		"cwm|cwm      floating, part of OpenBSD" \
 		"dwm|dwm      tiling, stock keys for now" \
 		"i3|i3       tiling, configured in a text file" \

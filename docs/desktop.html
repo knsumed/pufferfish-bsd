@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Desktop - Pufferfish BSD</title>
-<meta name="description" content="The window managers Pufferfish BSD offers, and how each is set up.">
+<meta name="description" content="The five window managers Pufferfish BSD offers, how much memory each uses, and what comes with them.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -21,32 +21,52 @@
 
 <main class="wrap">
 <h1>Desktop</h1>
-<p class="lead">Four window managers. You pick one in the installer, and it arrives already set up.</p>
+<p class="lead">Five window managers. You pick one in the installer, and it arrives already set up, in black and yellow.</p>
+
+<h2>Memory, idle</h2>
+<p>X, the window manager, the bar and the wallpaper, with no application open. Measured in a virtual machine with 512 MB.</p>
+<dl class="rows">
+  <dt>evilwm</dt><dd>about 49 MB. The desktop adds 13 MB to the 36 MB console.</dd>
+  <dt>dwm</dt><dd>about 53 MB (+17).</dd>
+  <dt>cwm</dt><dd>about 54 MB (+18).</dd>
+  <dt>i3</dt><dd>about 63 MB (+27).</dd>
+  <dt>openbox</dt><dd>about 64 MB (+28).</dd>
+</dl>
+<p>The console figure comes from a fresh install, the desktop figures from a test machine. The total for an install from the final ISO has not been measured yet.</p>
 
 <h2>Window managers</h2>
 <dl class="rows">
-  <dt>cwm</dt><dd>OpenBSD's own window manager. Floating, and the lightest of the four.</dd>
-  <dt>dwm</dt><dd>Tiling, written in C, configured by recompiling it.</dd>
-  <dt>i3</dt><dd>Tiling, configured in a text file.</dd>
+  <dt>evilwm</dt><dd>Floating, and the lightest. No launcher.</dd>
+  <dt>cwm</dt><dd>OpenBSD's own. Floating, with a built-in launcher.</dd>
+  <dt>dwm</dt><dd>Tiling. The OpenBSD package uses Alt as its key, not Super: Alt + Shift + Enter opens a terminal.</dd>
+  <dt>i3</dt><dd>Tiling, configured in a text file. Its own bar.</dd>
   <dt>openbox</dt><dd>Floating, with a right-click menu.</dd>
 </dl>
 
-<h2>The same in all four</h2>
+<h2>Keys</h2>
 <dl class="rows">
-  <dt>Super + Enter</dt><dd>Open a terminal.</dd>
-  <dt>Super + Q</dt><dd>Close the window.</dd>
-  <dt>Super + drag</dt><dd>Move or resize a window. Any window can float, in the tiling ones too.</dd>
-  <dt>colors</dt><dd>Black and yellow.</dd>
+  <dt>Super + Enter</dt><dd>Open a terminal. Not in dwm.</dd>
+  <dt>Super + Q</dt><dd>Close the window. Not in dwm.</dd>
+  <dt>Super + D</dt><dd>Launcher, in cwm, i3 and openbox.</dd>
+  <dt>Super + drag</dt><dd>Move a window; with the right button, resize it.</dd>
 </dl>
 
 <h2>What comes with it</h2>
-<ol class="short">
-  <li><div>A status bar.</div></li>
-  <li><div>A launcher.</div></li>
-  <li><div>A terminal.</div></li>
-  <li><div>A web browser.</div></li>
-</ol>
-<p style="margin-top:48px">X is Xenocara, as in OpenBSD. There is no login manager: you log in on the console and run <code>startx</code>.</p>
+<dl class="rows">
+  <dt>bar</dt><dd>RAM in use, the date and the time, every 20 seconds. lemonbar, or the bar of dwm and i3.</dd>
+  <dt>wallpaper</dt><dd>The OpenBSD fish and &ldquo;ThinkSecurely&rdquo; in ASCII, on black. A small Pufferfish program draws it once and exits: about 1 MB.</dd>
+  <dt>terminal</dt><dd>st.</dd>
+  <dt>browser</dt><dd>dillo. It has no JavaScript; for the modern web, <code>pkg_add firefox</code>.</dd>
+  <dt>launcher</dt><dd>dmenu, with dwm, i3 and openbox.</dd>
+</dl>
+
+<h2>How it stays light</h2>
+<dl class="rows">
+  <dt>no GLX</dt><dd>X does not load the 3D module.</dd>
+  <dt>framebuffer</dt><dd>X uses the plain framebuffer driver, without its copy of the screen. X itself drops from 62 to 26 MB.</dd>
+  <dt>startx</dt><dd>No login manager: you log in on the console and run <code>startx</code>.</dd>
+  <dt>the cost</dt><dd>No 3D, one screen, no resolution change while X runs. Delete <code>/etc/X11/xorg.conf</code> to get them back.</dd>
+</dl>
 
 <footer>
   <p>Pufferfish BSD is not affiliated with the OpenBSD project.</p>
