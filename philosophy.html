@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Philosophy - Pufferfish BSD</title>
-<meta name="description" content="The six rules Pufferfish BSD is built by. No bloat.">
+<meta name="description" content="The six rules Pufferfish BSD is built by, and what it leaves out on purpose.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -25,19 +25,32 @@
 
 <h2>The rules</h2>
 <ol>
-  <li><div><b>Nothing you did not choose.</b>The ISO boots to a console. It carries no desktop, no browser and no window manager. You pick one in the installer, and only that one is downloaded.</div></li>
-  <li><div><b>Small is a number.</b>Under 150 MB of RAM with a window manager running, and an ISO under 200 MB. A feature that breaks either limit does not go in.</div></li>
-  <li><div><b>Nothing in the background.</b>No daemon starts at boot by default. If a process is running, you started it.</div></li>
-  <li><div><b>Take away, don't add.</b>This is OpenBSD with less, not a fork with more. syspatch, sysupgrade, pkg_add and ports work as they do upstream.</div></li>
-  <li><div><b>Simple enough to read.</b>The installer is a shell script and dialog. You can read all of it before you trust it with your disk.</div></li>
-  <li><div><b>Old hardware counts.</b>It is built for the laptop in the drawer: amd64, arm64 and i386. The reference machine has 512 MB of RAM.</div></li>
+  <li><div><b>Nothing you did not choose.</b>The ISO carries no desktop, no browser and no window manager. You pick one in the installer, and only that one is downloaded.</div></li>
+  <li><div><b>Small is a number.</b>The target is 40 MB of RAM idle on the desktop; evilwm is at about 49 today. The ISO is about 6 MB.</div></li>
+  <li><div><b>Nothing in the background.</b>Only the two services the network needs run at boot. If anything else is running, you started it.</div></li>
+  <li><div><b>Take away, don't add.</b>This is OpenBSD with less, not a fork with more. syspatch, sysupgrade and pkg_add work as they do upstream.</div></li>
+  <li><div><b>Simple enough to read.</b>The installer is one ksh script. You can read all of it before you trust it with your disk.</div></li>
+  <li><div><b>Old hardware counts.</b>It is built for the laptop in the drawer. Tested so far in virtual machines with 512 MB of RAM.</div></li>
 </ol>
 
-<h2>The limits</h2>
+<h2>Left out on purpose</h2>
+<p>Each one comes back with <code>doas rcctl enable NAME</code>.</p>
 <dl class="rows">
-  <dt>memory</dt><dd>Under 150 MB, measured idle with the window manager running. The goal is 100 MB.</dd>
-  <dt>iso</dt><dd>Under 200 MB. The hard limit is 600 MB.</dd>
-  <dt>daemons</dt><dd>None at boot.</dd>
+  <dt>sndiod</dt><dd>Sound.</dd>
+  <dt>ntpd</dt><dd>Setting the clock: it can drift.</dd>
+  <dt>cron</dt><dd>Scheduled jobs, so no log rotation and no daily checks.</dd>
+  <dt>syslogd</dt><dd>System logs.</dd>
+  <dt>sshd</dt><dd>Remote login.</dd>
+  <dt>smtpd</dt><dd>Local mail.</dd>
+  <dt>slaacd</dt><dd>Automatic IPv6 addresses.</dd>
+  <dt>pflogd</dt><dd>Firewall logs.</dd>
+</dl>
+<p>Also left out: every login console but the first, a login manager, 3D in X, and any graphical settings, network applet, notifications or file manager.</p>
+
+<h2>Still running</h2>
+<dl class="rows">
+  <dt>dhcpleased</dt><dd>Gets an IPv4 address.</dd>
+  <dt>resolvd</dt><dd>Keeps the DNS servers in <code>/etc/resolv.conf</code>.</dd>
 </dl>
 
 <footer>

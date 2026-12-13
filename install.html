@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Install - Pufferfish BSD</title>
-<meta name="description" content="How Pufferfish BSD is installed: a console ISO and a short text installer.">
+<meta name="description" content="How Pufferfish BSD is installed: a 6 MB ISO and a one-screen text installer.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -21,40 +21,54 @@
 
 <main class="wrap">
 <h1>Install</h1>
-<p class="lead">There is no ISO to download yet. This page describes the installer being built.</p>
+<p class="lead">A 6 MB ISO and a text installer. Not released yet: there is no ISO to download.</p>
 
 <h2>The ISO</h2>
 <dl class="rows">
-  <dt>size</dt><dd>Under 200 MB. Console only: no X, no window manager on it.</dd>
-  <dt>boot</dt><dd>BIOS and UEFI, from USB or CD.</dd>
-  <dt>arch</dt><dd>amd64, arm64 and i386.</dd>
-  <dt>network</dt><dd>Needed during the install: the window manager comes from <code>pkg_add</code>.</dd>
+  <dt>size</dt><dd>About 6 MB. It holds the OpenBSD 8.0 install kernel and the Pufferfish installer, nothing else.</dd>
+  <dt>boot</dt><dd>BIOS and UEFI, from USB or CD. A test build booted from Ventoy 1.1.19 in both modes.</dd>
+  <dt>arch</dt><dd>amd64 only.</dd>
+  <dt>network</dt><dd>Needed. The system sets and the window manager are downloaded from an OpenBSD mirror and checked with <code>signify</code>.</dd>
+  <dt>Wi-Fi</dt><dd>The installer asks for the network name and password. Many cards, Intel ones among them, need firmware the ISO does not carry: install over a cable or a phone shared over USB. <code>fw_update</code> fetches the firmware at the first boot. Not tested on a real card yet.</dd>
 </dl>
 
 <h2>The installer</h2>
-<p>One screen. The menu is on the left, the current value is on the right. Set each entry, then choose Install.</p>
+<p>One screen, written in ksh: no dialog, no awk. The menu is on the left, the current value is on the right. Set each entry, then choose Install.</p>
 <pre class="screen" role="img" aria-label="Preview of the installer: a menu on the left and an info box on the right showing Timezone: UTC"><b>Pufferfish installer</b>
-   Internet connection   <i>&#9484;&#9472; Info &#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9488;</i>
-   Keyboard layout       <i>&#9474;</i> Timezone: UTC          <i>&#9474;</i>
-   Language              <i>&#9474;</i>                        <i>&#9474;</i>
- <u>&gt; Timezone           </u>   <i>&#9474;</i>                        <i>&#9474;</i>
-   Disk                  <i>&#9474;</i>                        <i>&#9474;</i>
-   Disk encryption       <i>&#9474;</i>                        <i>&#9474;</i>
-   Hostname              <i>&#9474;</i>                        <i>&#9474;</i>
-   Root password         <i>&#9474;</i>                        <i>&#9474;</i>
-   User account          <i>&#9474;</i>                        <i>&#9474;</i>
-   doas or sudo          <i>&#9474;</i>                        <i>&#9474;</i>
-   Window manager        <i>&#9474;</i>                        <i>&#9474;</i>
-   Install               <i>&#9492;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9496;</i></pre>
+   Internet connection   <i>&#9484;&#9472; Info &#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9488;</i>
+   Keyboard layout       <i>&#9474;</i> Timezone: UTC            <i>&#9474;</i>
+   Language              <i>&#9474;</i>                          <i>&#9474;</i>
+ <u>&gt; Timezone           </u>   <i>&#9474;</i>                          <i>&#9474;</i>
+   Mirror                <i>&#9474;</i>                          <i>&#9474;</i>
+                         <i>&#9474;</i>                          <i>&#9474;</i>
+   Disk                  <i>&#9474;</i>                          <i>&#9474;</i>
+   Disk encryption       <i>&#9474;</i>                          <i>&#9474;</i>
+   Swap                  <i>&#9474;</i>                          <i>&#9474;</i>
+                         <i>&#9474;</i>                          <i>&#9474;</i>
+   Hostname              <i>&#9474;</i>                          <i>&#9474;</i>
+   Root password         <i>&#9474;</i>                          <i>&#9474;</i>
+   User account          <i>&#9474;</i>                          <i>&#9474;</i>
+   doas or sudo          <i>&#9474;</i>                          <i>&#9474;</i>
+   Window manager        <i>&#9474;</i>                          <i>&#9474;</i>
+                         <i>&#9474;</i>                          <i>&#9474;</i>
+   Install               <i>&#9492;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9496;</i></pre>
 <p>A preview of the design, not a screenshot.</p>
 
 <h2>What it does</h2>
 <ol>
-  <li><div><b>Asks.</b>Network, keyboard, language, timezone, disk, hostname, passwords, one user, doas or sudo, and a window manager.</div></li>
+  <li><div><b>Asks.</b>Network, keyboard, language, timezone, mirror, disk, encryption, swap, hostname, passwords, one user, doas or sudo, and a window manager or none.</div></li>
   <li><div><b>Shows a summary.</b>Nothing is written to the disk before you confirm it.</div></li>
-  <li><div><b>Installs.</b>The whole disk is used. Encryption is optional. Swap is created but left off.</div></li>
-  <li><div><b>Fetches your window manager.</b>Only the one you picked, with <code>pkg_add</code>.</div></li>
+  <li><div><b>Installs.</b>The whole disk is used. Encryption is optional. Swap is created but left off unless you choose otherwise.</div></li>
+  <li><div><b>Fetches your desktop.</b>Only the window manager you picked, with st, a bar and the dillo browser, using <code>pkg_add</code>.</div></li>
+  <li><div><b>Turns things off.</b>The services listed on the <a href="philosophy.html">philosophy</a> page, and every login console but the first.</div></li>
 </ol>
+
+<h2>If something breaks</h2>
+<dl class="rows">
+  <dt>boot /obsd</dt><dd>At the <code>boot&gt;</code> prompt: starts the previous kernel, if a new one does not boot.</dd>
+  <dt>boot -s</dt><dd>At the <code>boot&gt;</code> prompt: single user mode, to reset a password or run <code>fsck</code>.</dd>
+  <dt>xorg.conf</dt><dd>If X does not start, delete <code>/etc/X11/xorg.conf</code> and run <code>startx</code> again.</dd>
+</dl>
 
 <footer>
   <p>Pufferfish BSD is not affiliated with the OpenBSD project.</p>

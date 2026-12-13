@@ -36,6 +36,7 @@ dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 4ch; ma
 dt { color: var(--y); }
 dd { margin: 0; }
 dl.rows { gap: 26px 5ch; }
+dl + p { margin-top: 36px; }
 
 /* numbered lists */
 ol { margin: 0; padding: 0; list-style: none; counter-reset: n; }

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Source - Pufferfish BSD</title>
-<meta name="description" content="Where the Pufferfish BSD source is, its license, and how software is installed and updated.">
+<meta name="description" content="Where the Pufferfish BSD source is, what is done, and how software is installed and updated.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -26,21 +26,28 @@
 
 <h2>Layout</h2>
 <dl class="rows">
+  <dt>installer/</dt><dd>The installer: one ksh script. Works; tested in virtual machines, BIOS and UEFI.</dd>
+  <dt>wall/</dt><dd>The wallpaper program, in C, and its ASCII art.</dd>
+  <dt>kernel/</dt><dd>The lean kernel configuration and <code>pufferfish-kernel</code>, which builds it. Written, not built or tested yet.</dd>
+  <dt>iso/</dt><dd><code>mkiso.sh</code>, which builds the ISO from OpenBSD's signed install kernel. Written, not run yet: the test ISO was made by hand.</dd>
   <dt>docs/</dt><dd>This website: five HTML files and one stylesheet. No build step.</dd>
-  <dt>installer/</dt><dd>The installer. Not written yet.</dd>
-  <dt>iso/</dt><dd>The scripts that strip an OpenBSD ISO down and add the installer. Not written yet.</dd>
 </dl>
 
 <h2>Software</h2>
 <dl class="rows">
-  <dt>pkg_add</dt><dd>Binary packages from OpenBSD. The default.</dd>
-  <dt>ports</dt><dd>Build from source, if you want to.</dd>
+  <dt>pkg_info -Q</dt><dd>Search for a package.</dd>
+  <dt>pkg_add</dt><dd>Install one: <code>doas pkg_add NAME</code>. <code>pkg_delete</code> removes it.</dd>
+  <dt>pkg_add -u</dt><dd>Update every installed package.</dd>
   <dt>syspatch</dt><dd>Security fixes for the base system, as in OpenBSD.</dd>
-  <dt>sysupgrade</dt><dd>Moves to the next OpenBSD release.</dd>
+  <dt>sysupgrade</dt><dd>Moves to the next OpenBSD release, every six months.</dd>
 </dl>
+<p>Nothing updates on its own: you run these yourself.</p>
+
+<h2>The lean kernel</h2>
+<p>It drops debugging, NFS, server network cards, RAID controllers and the virtual machine host, and keeps ordinary PCs, Wi-Fi, old hardware and running inside a virtual machine. <code>syspatch</code> cannot patch a rebuilt kernel, so <code>doas pufferfish-kernel</code> rebuilds it with the patches, also after a <code>sysupgrade</code>. <code>pufferfish-kernel -g</code> goes back to OpenBSD's kernel.</p>
 
 <h2>Status</h2>
-<p>In development, by one person. The numbers on this site are the limits the project is held to, not measurements.</p>
+<p>In development, by one person. Done: the installer, the five desktops, a 6 MB ISO that boots from Ventoy. Next: the lean kernel, the final ISO, and a first release.</p>
 
 <footer>
   <p>Pufferfish BSD is not affiliated with the OpenBSD project.</p>
